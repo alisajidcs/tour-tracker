@@ -140,7 +140,11 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the Pages project
 
 The Cloudflare Pages Function in `functions/` supplies city- and place-specific Open Graph and Twitter metadata to link previews. Configure the same two public Supabase values as Pages Function runtime variables so it can look up the shared catalog when social apps fetch a link.
 
-The `public/_redirects` file sends client-side routes back to `index.html`, so paths such as `/admin` continue to work after refresh. After the first deployment, set the Supabase Auth **Site URL** to the production origin and add the production origin (and any preview origins you use) to the allowed redirect URLs. The Google OAuth client’s authorized redirect URI is the callback URL shown in Supabase Auth, not the Cloudflare Pages URL. See [the production smoke-test checklist](docs/PRODUCTION_SMOKE_TEST.md) before opening the deployed app to users.
+### Deploying as a Worker instead
+
+The repository also deploys as a single Cloudflare Worker with static assets (`wrangler.jsonc`, `npx wrangler deploy` after `npm run build`). `worker.js` routes `/api/admin/generate-guide` and `/cities/*` to the same code in `functions/`, so the AI Tour Guide and link previews work there too. Add `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `GROQ_API_KEY` and optionally `GROQ_MODEL` under the Worker's **Settings → Variables and Secrets**, and also set the two `VITE_` values as build variables. To run this setup locally, use `npx wrangler dev` (it reads `.dev.vars`). A plain Pages project ignores `wrangler.jsonc` unless it contains `pages_build_output_dir`.
+
+Single-page routing: unknown paths return `index.html` (`not_found_handling` on Workers; automatic on Pages), so client-side routes such as `/admin` keep working after a refresh. After the first deployment, set the Supabase Auth **Site URL** to the production origin and add the production origin (and any preview origins you use) to the allowed redirect URLs. The Google OAuth client’s authorized redirect URI is the callback URL shown in Supabase Auth, not the Cloudflare Pages URL. See [the production smoke-test checklist](docs/PRODUCTION_SMOKE_TEST.md) before opening the deployed app to users.
 
 ## Optional: run Supabase locally
 
