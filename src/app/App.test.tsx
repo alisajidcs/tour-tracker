@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -133,6 +134,7 @@ describe('city explorer', () => {
   it('opens a place detail page with its gallery and map link', async () => {
     vi.mocked(fetchCity).mockResolvedValue(city)
     vi.mocked(fetchAttraction).mockResolvedValue(firstAttraction)
+    vi.mocked(fetchAttractions).mockResolvedValue([firstAttraction])
 
     renderApp('/cities/city-1/places/attraction-1')
 
@@ -152,6 +154,116 @@ describe('city explorer', () => {
     expect(
       screen.getByRole('img', { name: 'Frauenkirche, image 2' }),
     ).toBeInTheDocument()
+  })
+
+  it('moves between neighbouring places with previous and next links', async () => {
+    const thirdAttraction: Attraction = {
+      ...firstAttraction,
+      id: 'attraction-3',
+      name: 'Semper Opera',
+      sort_order: 3,
+    }
+    vi.mocked(fetchCity).mockResolvedValue(city)
+    vi.mocked(fetchAttractions).mockResolvedValue([
+      firstAttraction,
+      secondAttraction,
+      thirdAttraction,
+    ])
+    vi.mocked(fetchAttraction).mockImplementation(
+      async (_cityId, id) =>
+        [firstAttraction, secondAttraction, thirdAttraction].find(
+          (place) => place.id === id,
+        ) ?? null,
+    )
+
+    renderApp('/cities/city-1/places/attraction-2')
+
+    expect(
+      await screen.findByRole('heading', { name: 'Zwinger Palace' }),
+    ).toBeInTheDocument()
+    expect(await screen.findByText('Place 2 of 3')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Previous place' }),
+    ).toHaveAttribute('href', '/cities/city-1/places/attraction-1')
+    expect(screen.getByRole('link', { name: 'Next place' })).toHaveAttribute(
+      'href',
+      '/cities/city-1/places/attraction-3',
+    )
+
+    fireEvent.click(
+      screen.getByRole('link', { name: /^Next place\s*Semper Opera$/ }),
+    )
+
+    expect(
+      await screen.findByRole('heading', { name: 'Semper Opera' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Place 3 of 3')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Next place' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(
+      screen.queryByRole('link', { name: /^Next place\s*\S/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('hides the pager when the other places cannot be loaded', async () => {
+    vi.mocked(fetchCity).mockResolvedValue(city)
+    vi.mocked(fetchAttraction).mockResolvedValue(firstAttraction)
+    vi.mocked(fetchAttractions).mockRejectedValue(new Error('offline'))
+
+    renderApp('/cities/city-1/places/attraction-1')
+
+    expect(
+      await screen.findByRole('heading', { name: 'Frauenkirche' }),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(fetchAttractions).toHaveBeenCalled())
+    await expect(
+      vi.mocked(fetchAttractions).mock.results[0].value,
+    ).rejects.toThrow('offline')
+    await act(async () => {})
+    expect(
+      screen.queryByRole('navigation', { name: 'Place pager' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps the checklist one step back after paging between places', async () => {
+    vi.mocked(fetchCities).mockResolvedValue([city])
+    vi.mocked(fetchCity).mockResolvedValue(city)
+    vi.mocked(fetchAttractions).mockResolvedValue([
+      firstAttraction,
+      secondAttraction,
+    ])
+    vi.mocked(fetchAttraction).mockImplementation(
+      async (_cityId, id) =>
+        [firstAttraction, secondAttraction].find((place) => place.id === id) ??
+        null,
+    )
+
+    renderApp('/cities/city-1')
+
+    fireEvent.click(
+      await screen.findByRole('link', { name: 'View Frauenkirche' }),
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'Frauenkirche' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Previous place' }),
+    ).toHaveAttribute('aria-disabled', 'true')
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Next place' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Zwinger Palace' }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('link', { name: 'Dresden checklist' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Recommended places' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Frauenkirche', level: 1 }),
+    ).not.toBeInTheDocument()
   })
 
   it('shows an empty state when a city has no attractions', async () => {

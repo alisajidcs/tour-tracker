@@ -116,7 +116,7 @@ export function ChecklistBoard({
 
   function renderPlaces(places: Attraction[]) {
     return (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {places.map((place) => {
           const failure =
             failedChange?.place.id === place.id ? failedChange : null
@@ -146,8 +146,8 @@ export function ChecklistBoard({
 
   return (
     <>
-      <div className="border-guide-line mb-6 flex flex-wrap items-center justify-between gap-x-8 gap-y-2 border-y py-4 sm:mb-8">
-        <div className="w-full max-w-72">
+      <div className="border-edge bg-card shadow-card mb-8 flex flex-wrap items-center justify-between gap-x-8 gap-y-3 rounded-2xl border px-5 py-4 sm:mb-10 sm:px-6">
+        <div className="w-full max-w-80">
           <p
             className="mb-2 text-sm font-semibold tabular-nums"
             aria-live="polite"
@@ -165,8 +165,12 @@ export function ChecklistBoard({
       </div>
 
       {confirmation ? (
-        <div className="bg-guide-ink fixed inset-x-3 bottom-3 z-20 mx-auto flex max-w-lg items-center gap-2 rounded-xl px-3 py-2 text-white shadow-lg sm:bottom-6 sm:px-4">
-          <Check size={18} aria-hidden="true" className="shrink-0" />
+        <div className="bg-atlas-950 fixed inset-x-3 bottom-3 z-20 mx-auto flex max-w-lg items-center gap-2 rounded-2xl px-3 py-2 text-white shadow-2xl ring-1 ring-white/10 sm:bottom-6 sm:px-4">
+          <Check
+            size={18}
+            aria-hidden="true"
+            className="text-brass-400 shrink-0"
+          />
           <p role="status" className="min-w-0 flex-1 text-sm">
             {confirmation.place.name} marked{' '}
             {confirmation.visited ? 'visited' : 'unvisited'}.
@@ -217,7 +221,7 @@ export function ChecklistBoard({
       {visited.length ? (
         <section
           aria-labelledby="visited-places"
-          className="border-guide-line mt-10 border-t pt-6"
+          className="border-edge mt-14 border-t pt-8"
         >
           <h2 id="visited-places" className="guide-display mb-5 text-3xl">
             Visited places

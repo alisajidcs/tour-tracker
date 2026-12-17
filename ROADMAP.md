@@ -321,3 +321,19 @@ Browser visual checks require an available browser automation host. No database 
 - [ ] User approval.
 
 **Dependencies:** M10. No schema or authorization changes; adds one read-only query (`fetchCatalogPlaces`, public attraction columns) under existing RLS.
+
+### M12 - Public Site Redesign and Place Navigation
+
+**Goal:** Give the public site a professional look and let visitors move between places without returning to the checklist.
+
+**Deliverables and acceptance criteria:**
+
+- [x] Place detail pages show "Place N of M" with previous/next links (top pager and bottom cards), in guide order; no pager when the other places cannot load.
+- [x] Previous/next replace the current history entry and keep the checklist state, so "back to checklist" still returns to the checklist position.
+- [x] Redesigned header, footer, cities hero, city cards, city hero banner, progress card, place cards, place detail layout, and loading/empty/error states in the shared design language.
+- [x] Existing behavior, accessible names, and data rules preserved; no new dependencies, schema, or authorization changes.
+- [x] Tests cover pager navigation, end-of-list state, and pager failure; typecheck, lint, tests, and build pass; layout visually checked with mocked data.
+- [x] Independent AI review: no Critical/High findings; Medium findings fixed.
+- [ ] User approval.
+
+**Dependencies:** M11 (design tokens).

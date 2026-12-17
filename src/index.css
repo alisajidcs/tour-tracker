@@ -73,6 +73,12 @@ button {
   outline: 2px solid #047857;
   outline-offset: 4px;
 }
+.on-dark :focus-visible {
+  outline-color: #ffffff;
+}
+html {
+  scroll-padding-top: 5rem;
+}
 button:not(:disabled),
 a,
 select {
@@ -117,7 +123,7 @@ select {
   --color-edge: #e4dfd0;
   --color-ink: #1f2a24;
   --color-mute: #68746a;
-  --color-brass-600: #a8731f;
+  --color-brass-600: #8a5a12;
   --color-brass-400: #d9a441;
   --color-brass-100: #f7ecd2;
   --font-display: Georgia, 'Times New Roman', serif;
@@ -284,14 +290,21 @@ select {
 }
 
 .guide-control {
-  padding: 0.5rem 0.75rem;
+  padding: 0.5rem 0.9rem;
   border: 1px solid var(--color-guide-line);
   background: var(--color-guide-surface);
+  box-shadow: 0 1px 2px #1f2a240a;
   font-size: 0.875rem;
+  border-radius: 0.75rem;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    transform 0.2s;
 }
 
 .guide-control:hover {
   border-color: var(--color-guide-accent);
+  box-shadow: 0 6px 16px -8px #1f2a2455;
 }
 
 .guide-control:disabled,
@@ -301,13 +314,15 @@ select {
 }
 
 .guide-primary {
-  background: var(--color-guide-accent);
+  background: linear-gradient(135deg, #2a7a5e, #1e604a);
   border-color: var(--color-guide-accent);
   color: white;
+  box-shadow: 0 8px 20px -10px #1e604acc;
 }
 
 .guide-primary:hover {
-  background: #174d3c;
+  background: linear-gradient(135deg, #1e604a, #174234);
+  transform: translateY(-1px);
 }
 
 .guide-text-link {
@@ -319,7 +334,6 @@ select {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
-
 .guide-progress {
   display: block;
   width: 100%;

@@ -4,9 +4,10 @@ import { Check, Copy, Share2 } from 'lucide-react'
 type ShareButtonProps = {
   title: string
   text: string
+  onDark?: boolean
 }
 
-export function ShareButton({ title, text }: ShareButtonProps) {
+export function ShareButton({ title, text, onDark = false }: ShareButtonProps) {
   const [status, setStatus] = useState('')
 
   async function sharePage() {
@@ -41,7 +42,7 @@ export function ShareButton({ title, text }: ShareButtonProps) {
       <button
         type="button"
         onClick={() => void sharePage()}
-        className="guide-control gap-2"
+        className={`gap-2 ${onDark ? 'inline-flex h-11 items-center rounded-xl px-4 text-sm font-semibold text-white ring-1 ring-white/30 transition hover:bg-white/10' : 'guide-control'}`}
       >
         {status === 'Link copied.' ? (
           <Check aria-hidden="true" size={16} />
@@ -52,7 +53,10 @@ export function ShareButton({ title, text }: ShareButtonProps) {
         )}
         Share
       </button>
-      <span role="status" className="text-guide-muted text-xs">
+      <span
+        role="status"
+        className={`text-xs ${onDark ? 'text-white/70' : 'text-guide-muted'}`}
+      >
         {status}
       </span>
     </div>

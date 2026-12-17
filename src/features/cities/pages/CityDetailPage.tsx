@@ -78,49 +78,55 @@ export function CityDetailPage() {
   return (
     <div className="guide-shell py-5 sm:py-8">
       <BackToCities />
-      <header className="mb-6 grid items-center gap-4 sm:mb-8 sm:gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-12">
-        <div className="min-w-0">
-          <h1 className="guide-display text-5xl break-words sm:text-7xl">
+      <header className="on-dark bg-atlas-900 relative mt-2 flex min-h-[22rem] items-end overflow-hidden rounded-[32px] shadow-[0_40px_80px_-40px_#0b1f18] sm:min-h-[28rem]">
+        <ImageWithFallback
+          src={city.image_url}
+          alt={`View of ${city.name}`}
+          loading="eager"
+          width={IMAGE_WIDTHS.hero}
+          className="absolute inset-0"
+        />
+        <div className="from-atlas-950 via-atlas-950/80 to-atlas-950/20 pointer-events-none absolute inset-0 bg-gradient-to-t from-40% via-70%" />
+        <div className="relative w-full max-w-3xl min-w-0 p-6 text-white sm:p-10">
+          <p className="text-brass-400 text-xs font-semibold tracking-[0.22em] uppercase">
+            City guide
+          </p>
+          <h1 className="guide-display mt-3 text-5xl break-words sm:text-7xl">
             {city.name}
           </h1>
-          <p className="text-guide-muted mt-3 max-w-prose text-base leading-7 sm:text-lg">
+          <p className="mt-4 max-w-prose text-base leading-7 text-white/80 sm:text-lg">
             {summary}
           </p>
-          <div className="mt-4 flex flex-wrap items-start gap-2">
+          <div className="mt-6 flex flex-wrap items-start gap-2.5">
             <a
               href="#recommended-places"
-              className="guide-control guide-primary gap-2"
+              className="bg-brass-400 text-atlas-950 hover:bg-brass-400/90 inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold shadow-lg shadow-black/20 transition hover:-translate-y-0.5"
             >
               <ArrowDown size={17} aria-hidden="true" /> Jump to places
             </a>
             <ShareButton
               title={`${city.name} city guide · Tour Tracker`}
               text={city.description}
+              onDark
             />
           </div>
-          {summary !== intro ? (
-            <details className="text-guide-muted mt-2 max-w-prose text-sm leading-6">
-              <summary className="text-guide-accent w-fit cursor-pointer py-2 font-semibold">
-                About this city
-              </summary>
-              <p className="pb-2 whitespace-pre-line">{intro}</p>
-            </details>
-          ) : null}
         </div>
-        <ImageWithFallback
-          src={city.image_url}
-          alt={`View of ${city.name}`}
-          loading="eager"
-          width={IMAGE_WIDTHS.hero}
-          className="aspect-[3/1] rounded-xl md:aspect-[2.4/1]"
-        />
       </header>
+
+      {summary !== intro ? (
+        <details className="border-edge bg-card shadow-card text-guide-muted mt-5 max-w-3xl rounded-2xl border px-5 text-sm leading-6">
+          <summary className="text-guide-accent w-fit cursor-pointer py-3 font-semibold">
+            About this city
+          </summary>
+          <p className="pb-4 whitespace-pre-line">{intro}</p>
+        </details>
+      ) : null}
 
       <section
         id="recommended-places"
         tabIndex={-1}
         aria-label="Place checklist"
-        className="scroll-mt-4"
+        className="scroll-mt-20 pt-12"
       >
         {attractionsQuery.isPending ? (
           <LoadingState label="Loading recommended places…" />
@@ -148,10 +154,9 @@ export function CityDetailPage() {
     </div>
   )
 }
-
 function BackToCities() {
   return (
-    <Link to="/" className="guide-text-link mb-2">
+    <Link to="/" className="guide-text-link mb-3">
       <ArrowLeft aria-hidden="true" size={16} /> All cities
     </Link>
   )

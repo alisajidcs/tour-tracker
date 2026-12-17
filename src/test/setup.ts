@@ -40,6 +40,8 @@ Object.defineProperty(globalThis, 'localStorage', {
   value: testStorage,
 })
 
+Element.prototype.scrollIntoView = () => {}
+
 afterEach(() => {
   cleanup()
 })

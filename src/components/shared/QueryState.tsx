@@ -10,12 +10,12 @@ type QueryStateProps = {
 export function LoadingState({ label }: { label: string }) {
   return (
     <div
-      className="flex min-h-64 flex-col items-center justify-center gap-3 text-stone-500"
+      className="text-guide-muted flex min-h-64 flex-col items-center justify-center gap-3"
       role="status"
     >
       <LoaderCircle
         aria-hidden="true"
-        className="animate-spin text-emerald-800"
+        className="text-atlas-700 animate-spin"
         size={28}
       />
       <span>{label}</span>
@@ -28,12 +28,12 @@ export function EmptyState({
   message,
 }: Omit<QueryStateProps, 'onRetry'>) {
   return (
-    <div className="flex min-h-64 flex-col items-center justify-center rounded-3xl border border-dashed border-stone-300 bg-white/50 px-6 text-center">
-      <span className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-900">
+    <div className="border-atlas-200 bg-card/60 flex min-h-64 flex-col items-center justify-center rounded-3xl border border-dashed px-6 text-center">
+      <span className="bg-atlas-100 text-atlas-800 mb-4 flex size-12 items-center justify-center rounded-2xl">
         <AlertCircle aria-hidden="true" size={22} />
       </span>
-      <h2 className="text-lg font-medium text-stone-900">{title}</h2>
-      <p className="mt-2 max-w-md text-sm leading-6 text-stone-600">
+      <h2 className="guide-display text-2xl">{title}</h2>
+      <p className="text-guide-muted mt-2 max-w-md text-sm leading-6">
         {message}
       </p>
     </div>
@@ -43,10 +43,10 @@ export function EmptyState({
 export function ErrorState({ title, message, onRetry }: QueryStateProps) {
   return (
     <div className="flex min-h-64 flex-col items-center justify-center rounded-3xl border border-rose-200 bg-rose-50/70 px-6 text-center">
-      <span className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-white text-rose-700">
+      <span className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-white text-rose-700 shadow-sm">
         <AlertCircle aria-hidden="true" size={22} />
       </span>
-      <h2 className="text-lg font-medium text-stone-900">{title}</h2>
+      <h2 className="guide-display text-2xl">{title}</h2>
       <p className="mt-2 max-w-lg text-sm leading-6 text-stone-700">
         {message}
       </p>

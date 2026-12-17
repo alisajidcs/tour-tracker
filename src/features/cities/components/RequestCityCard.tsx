@@ -36,14 +36,16 @@ export function RequestCityCard() {
   }
 
   return (
-    <section className="border-guide-line mt-8 border-y py-5 sm:mt-10">
+    <section className="from-atlas-50 to-guide-soft border-atlas-200/70 mt-12 rounded-3xl border bg-gradient-to-br p-6 sm:mt-14 sm:p-8">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-4">
-          <span className="bg-guide-soft text-guide-accent grid size-11 shrink-0 place-items-center rounded-lg">
+          <span className="bg-atlas-800 grid size-12 shrink-0 place-items-center rounded-2xl text-white shadow-lg shadow-black/10">
             <MapPinPlus aria-hidden="true" size={20} />
           </span>
           <div>
-            <h2 className="guide-display text-2xl">Missing a city?</h2>
+            <h2 className="guide-display text-2xl sm:text-3xl">
+              Missing a city?
+            </h2>
             <p className="text-guide-muted mt-1 max-w-xl text-sm leading-6">
               Suggest somewhere you’d love to see in Tour Tracker.
             </p>
@@ -54,7 +56,7 @@ export function RequestCityCard() {
             type="button"
             variant="outline"
             onClick={() => setIsOpen(true)}
-            className="guide-control shrink-0 self-start sm:self-auto"
+            className="guide-control shrink-0 self-start bg-white sm:self-auto"
           >
             Request a city <ArrowRight aria-hidden="true" size={16} />
           </Button>
