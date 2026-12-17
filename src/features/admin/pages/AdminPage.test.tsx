@@ -5,9 +5,10 @@ import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@supabase/supabase-js'
 
-const { authState, authMocks, adminApiMocks, cityApiMocks } = vi.hoisted(
-  () => ({
+const { authState, authMocks, adminApiMocks, cityApiMocks, generatorMocks } =
+  vi.hoisted(() => ({
     authState: { session: null as Session | null },
+    generatorMocks: { generatePlaces: vi.fn(), generateCityGuide: vi.fn() },
     authMocks: {
       getSession: vi.fn(),
       onAuthStateChange: vi.fn(),
@@ -19,12 +20,12 @@ const { authState, authMocks, adminApiMocks, cityApiMocks } = vi.hoisted(
       createCityFromRequest: vi.fn(),
       createCityWithAttractions: vi.fn(),
       fetchPendingCityRequests: vi.fn(),
+      fetchCatalogPlaces: vi.fn(),
       reorderAttractions: vi.fn(),
       importAttractions: vi.fn(),
     },
     cityApiMocks: { fetchCities: vi.fn(), fetchAttractions: vi.fn() },
-  }),
-)
+  }))
 
 vi.mock('@/lib/supabase', () => ({
   supabase: {
@@ -43,8 +44,15 @@ vi.mock('@/features/admin/api', async (importOriginal) => ({
   createCityFromRequest: adminApiMocks.createCityFromRequest,
   createCityWithAttractions: adminApiMocks.createCityWithAttractions,
   fetchPendingCityRequests: adminApiMocks.fetchPendingCityRequests,
+  fetchCatalogPlaces: adminApiMocks.fetchCatalogPlaces,
   reorderAttractions: adminApiMocks.reorderAttractions,
   importAttractions: adminApiMocks.importAttractions,
+}))
+
+vi.mock('@/features/admin/generateGuide', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/admin/generateGuide')>()),
+  generatePlaces: generatorMocks.generatePlaces,
+  generateCityGuide: generatorMocks.generateCityGuide,
 }))
 
 vi.mock('@/features/cities/api', () => cityApiMocks)
@@ -127,6 +135,7 @@ describe('AdminPage authorization', () => {
       name: 'Oslo',
     })
     adminApiMocks.fetchPendingCityRequests.mockResolvedValue([])
+    adminApiMocks.fetchCatalogPlaces.mockResolvedValue([])
     adminApiMocks.reorderAttractions.mockResolvedValue(undefined)
     adminApiMocks.importAttractions.mockResolvedValue(1)
     cityApiMocks.fetchCities.mockResolvedValue([city])
@@ -337,6 +346,242 @@ describe('AdminPage authorization', () => {
     )
   })
 
+  it('generates places with AI Tour Guide and adds them to the selected city', async () => {
+    const user = userEvent.setup()
+    authState.session = { user: { id: 'admin-1' } } as Session
+    adminApiMocks.checkAdminMembership.mockResolvedValue(true)
+    cityApiMocks.fetchAttractions.mockResolvedValue([firstAttraction])
+    const generated = [
+      {
+        name: 'Zwinger',
+        description: 'A palace complex.',
+        imageUrl: 'https://upload.wikimedia.org/zwinger.jpg',
+        longDescription: '',
+        galleryImageUrls: [],
+        order: 1,
+      },
+    ]
+    generatorMocks.generatePlaces.mockResolvedValue({
+      places: generated,
+      omitted: 0,
+    })
+    renderAdminPage('/admin/places?city=city-1')
+    await screen.findByText('First stop')
+
+    await user.click(
+      screen.getByRole('button', { name: 'Generate with AI Tour Guide' }),
+    )
+    await user.clear(screen.getByLabelText('Number of places'))
+    await user.type(screen.getByLabelText('Number of places'), '5')
+    await user.click(
+      screen.getByRole('button', { name: 'Generate and add places' }),
+    )
+
+    await waitFor(() =>
+      expect(adminApiMocks.importAttractions).toHaveBeenCalledWith(
+        'city-1',
+        generated,
+      ),
+    )
+    expect(generatorMocks.generatePlaces).toHaveBeenCalledWith(
+      { cityName: 'Dresden', cityDescription: 'A city guide.', count: 5 },
+      ['First stop'],
+    )
+    expect(
+      await screen.findByText('Added 1 place to Dresden.'),
+    ).toBeInTheDocument()
+  })
+
+  it('highlights newly added places with a New badge', async () => {
+    const user = userEvent.setup()
+    authState.session = { user: { id: 'admin-1' } } as Session
+    adminApiMocks.checkAdminMembership.mockResolvedValue(true)
+    cityApiMocks.fetchAttractions.mockResolvedValueOnce([firstAttraction])
+    cityApiMocks.fetchAttractions.mockResolvedValue([
+      firstAttraction,
+      secondAttraction,
+    ])
+    generatorMocks.generatePlaces.mockResolvedValue({
+      places: [
+        {
+          name: 'Second stop',
+          description: '',
+          imageUrl: 'https://upload.wikimedia.org/second.jpg',
+          longDescription: '',
+          galleryImageUrls: [],
+          order: 1,
+        },
+      ],
+      omitted: 0,
+    })
+    renderAdminPage('/admin/places?city=city-1')
+    await screen.findByText('First stop')
+    expect(screen.queryByText('New')).toBeNull()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Generate with AI Tour Guide' }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Generate and add places' }),
+    )
+
+    expect(await screen.findByText('New')).toBeInTheDocument()
+    expect(screen.getByText('Second stop')).toBeInTheDocument()
+  })
+
+  it('summarizes the catalog and what needs attention on the overview', async () => {
+    authState.session = {
+      user: { id: 'admin-1', user_metadata: { full_name: 'Ada Lovelace' } },
+    } as unknown as Session
+    adminApiMocks.checkAdminMembership.mockResolvedValue(true)
+    adminApiMocks.fetchCatalogPlaces.mockResolvedValue([
+      { city_id: city.id, image_url: '', long_description: '' },
+      {
+        city_id: city.id,
+        image_url: 'https://example.com/a.jpg',
+        long_description: 'Full.',
+      },
+    ])
+    adminApiMocks.fetchPendingCityRequests.mockResolvedValue([
+      {
+        id: 'request-1',
+        user_id: 'user-2',
+        city_name: 'Oslo',
+        created_at: new Date().toISOString(),
+        status: 'pending' as const,
+        fulfilled_at: null,
+      },
+    ])
+    renderAdminPage('/admin')
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: /, Ada$/ }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('1 city')).toBeInTheDocument()
+    expect(screen.getAllByText('2 places')).not.toHaveLength(0)
+    expect(screen.getByText('1 city request waiting')).toBeInTheDocument()
+    expect(screen.getByText('1 place has no image')).toBeInTheDocument()
+  })
+
+  it('opens the new city dialog directly from the overview shortcut', async () => {
+    authState.session = { user: { id: 'admin-1' } } as Session
+    adminApiMocks.checkAdminMembership.mockResolvedValue(true)
+    renderAdminPage('/admin/cities?new=1')
+
+    expect(
+      await screen.findByRole('dialog', { name: 'New city' }),
+    ).toBeInTheDocument()
+  })
+
+  it('rejects an invalid generated place count without calling AI Tour Guide', async () => {
+    const user = userEvent.setup()
+    authState.session = { user: { id: 'admin-1' } } as Session
+    adminApiMocks.checkAdminMembership.mockResolvedValue(true)
+    renderAdminPage('/admin/places?city=city-1')
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Generate with AI Tour Guide',
+      }),
+    )
+    await user.clear(screen.getByLabelText('Number of places'))
+    await user.type(screen.getByLabelText('Number of places'), '99')
+    await user.click(
+      screen.getByRole('button', { name: 'Generate and add places' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('whole number')
+    expect(generatorMocks.generatePlaces).not.toHaveBeenCalled()
+  })
+
+  it('shows a generator failure without adding places', async () => {
+    const user = userEvent.setup()
+    authState.session = { user: { id: 'admin-1' } } as Session
+    adminApiMocks.checkAdminMembership.mockResolvedValue(true)
+    generatorMocks.generatePlaces.mockRejectedValue(
+      new Error('AI Tour Guide rate limit reached. Try again shortly.'),
+    )
+    renderAdminPage('/admin/places?city=city-1')
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Generate with AI Tour Guide',
+      }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Generate and add places' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('rate limit')
+    expect(adminApiMocks.importAttractions).not.toHaveBeenCalled()
+  })
+
+  it('generates a city and its places with AI Tour Guide, keeping admin-entered details', async () => {
+    const user = userEvent.setup()
+    authState.session = { user: { id: 'admin-1' } } as Session
+    adminApiMocks.checkAdminMembership.mockResolvedValue(true)
+    const place = {
+      name: 'Kiyomizu-dera',
+      description: 'Temple.',
+      imageUrl: 'https://upload.wikimedia.org/temple.jpg',
+      longDescription: 'A historic temple.',
+      galleryImageUrls: [],
+      order: 1,
+    }
+    generatorMocks.generateCityGuide.mockResolvedValue({
+      guide: {
+        city: {
+          name: 'Kyoto',
+          description: 'Generated description.',
+          imageUrl: 'https://upload.wikimedia.org/kyoto.jpg',
+        },
+        places: [place],
+      },
+      omitted: 0,
+    })
+    renderAdminPage()
+    await screen.findByRole('heading', { name: 'City guides' })
+    await user.click(screen.getByRole('button', { name: 'Add city' }))
+    await user.type(screen.getAllByLabelText('Name')[0], 'Kyoto')
+    await user.type(screen.getByLabelText('Description'), 'My own words.')
+    await user.click(
+      screen.getByRole('button', { name: 'Generate and create city' }),
+    )
+
+    await waitFor(() =>
+      expect(adminApiMocks.createCityWithAttractions).toHaveBeenCalledWith(
+        {
+          city: {
+            name: 'Kyoto',
+            description: 'My own words.',
+            imageUrl: 'https://upload.wikimedia.org/kyoto.jpg',
+          },
+          places: [place],
+        },
+        null,
+      ),
+    )
+    expect(generatorMocks.generateCityGuide).toHaveBeenCalledWith({
+      cityName: 'Kyoto',
+      cityDescription: 'My own words.',
+      count: 10,
+    })
+  })
+
+  it('does not generate a city whose name already exists', async () => {
+    const user = userEvent.setup()
+    authState.session = { user: { id: 'admin-1' } } as Session
+    adminApiMocks.checkAdminMembership.mockResolvedValue(true)
+    renderAdminPage()
+    await screen.findByRole('heading', { name: 'City guides' })
+    await user.click(screen.getByRole('button', { name: 'Add city' }))
+    await user.type(screen.getAllByLabelText('Name')[0], ' dresden ')
+    await user.click(
+      screen.getByRole('button', { name: 'Generate and create city' }),
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('already exists')
+    expect(generatorMocks.generateCityGuide).not.toHaveBeenCalled()
+  })
+
   it('prefills a pending city request and fulfills it through the atomic city save', async () => {
     const user = userEvent.setup()
     authState.session = {
@@ -365,13 +610,14 @@ describe('AdminPage authorization', () => {
     adminApiMocks.fetchPendingCityRequests.mockResolvedValue([request])
     adminApiMocks.createCityFromRequest.mockImplementation(async () => {
       adminApiMocks.fetchPendingCityRequests.mockResolvedValue([])
+      adminApiMocks.fetchCatalogPlaces.mockResolvedValue([])
       return { ...city, name: 'Oslo' }
     })
     renderAdminPage()
     await screen.findByRole('heading', { name: 'City guides' })
     await user.click(screen.getAllByRole('link', { name: 'City requests' })[0])
     await screen.findByText('Oslo')
-    await user.click(screen.getByRole('button', { name: /^Add$/ }))
+    await user.click(screen.getByRole('button', { name: 'Create guide' }))
     expect(screen.getByLabelText('Name')).toHaveValue('Oslo')
     await user.click(screen.getByRole('button', { name: 'Save city' }))
     await waitFor(() =>
@@ -382,7 +628,7 @@ describe('AdminPage authorization', () => {
     )
     expect(adminApiMocks.createCity).not.toHaveBeenCalled()
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /^Add$/ })).toBeNull(),
+      expect(screen.queryByRole('button', { name: 'Create guide' })).toBeNull(),
     )
   })
 
@@ -408,7 +654,7 @@ describe('AdminPage authorization', () => {
 
     await screen.findByRole('heading', { name: 'City guides' })
     await user.click(screen.getAllByRole('link', { name: 'Places' })[0])
-    await screen.findByText('1. First stop')
+    await screen.findByText('First stop')
     await user.click(screen.getByRole('button', { name: 'Import JSON' }))
     expect(
       screen.getByRole('textbox', { name: 'Attractions JSON' }),
@@ -472,9 +718,9 @@ describe('AdminPage authorization', () => {
         },
       ])
     })
-    expect(await screen.findByText('Imported 1 attraction.')).toHaveTextContent(
-      'Imported 1 attraction.',
-    )
+    expect(
+      await screen.findByText('Added 1 place to Dresden.'),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Import JSON' }))
 
     fireEvent.change(
@@ -506,9 +752,11 @@ describe('AdminPage authorization', () => {
     adminApiMocks.checkAdminMembership.mockResolvedValue(true)
     cityApiMocks.fetchAttractions.mockResolvedValue([firstAttraction])
     renderAdminPage('/admin/places?city=city-1')
-    await screen.findByText('1. First stop')
+    await screen.findByText('First stop')
     expect(screen.queryByRole('dialog')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Edit JSON' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Edit First stop as JSON' }),
+    )
     expect(
       screen.getByRole('dialog', { name: 'Edit place JSON' }),
     ).toBeInTheDocument()
@@ -556,8 +804,8 @@ describe('AdminPage authorization', () => {
       new Error('Could not save this place.'),
     )
     renderAdminPage(['/admin/places?city=other', '/admin/places?city=city-1'])
-    await screen.findByText('1. First stop')
-    await user.click(screen.getByRole('button', { name: /^Edit$/ }))
+    await screen.findByText('First stop')
+    await user.click(screen.getByRole('button', { name: 'Edit First stop' }))
     await user.click(screen.getByRole('button', { name: 'Save attraction' }))
     const dialog = screen.getByRole('dialog', { name: 'Edit attraction' })
     await waitFor(() =>

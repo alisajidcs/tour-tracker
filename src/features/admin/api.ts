@@ -58,6 +58,28 @@ export async function checkAdminMembership(userId: string) {
   return Boolean(data)
 }
 
+const CATALOG_PAGE_SIZE = 1000
+
+export async function fetchCatalogPlaces() {
+  const client = getSupabaseClient()
+  const places: Pick<
+    AttractionRow,
+    'city_id' | 'image_url' | 'long_description'
+  >[] = []
+
+  for (let from = 0; ; from += CATALOG_PAGE_SIZE) {
+    const { data, error } = await client
+      .from('attractions')
+      .select('city_id, image_url, long_description')
+      .order('id')
+      .range(from, from + CATALOG_PAGE_SIZE - 1)
+
+    if (error) throw error
+    places.push(...data)
+    if (data.length < CATALOG_PAGE_SIZE) return places
+  }
+}
+
 export async function createCity(input: CityInput) {
   const { data, error } = await getSupabaseClient()
     .from('cities')

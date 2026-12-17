@@ -74,9 +74,13 @@ on conflict (user_id) do nothing;
 
 The account can then open **Manage** or `/admin` to create, edit, delete, and reorder catalog entries. The `admin_users` table has no client write permissions, so users cannot grant themselves access. Deleting a city or attraction also removes its dependent visit records.
 
+## Admin workspace
+
+`/admin` opens the **Atlas Studio** workspace: an **Overview** (catalog stats, guide completeness, and what needs attention), the **City catalog**, **Places** (drag to reorder, edit, import, or generate), and **City requests**. It is a presentation redesign only; permissions and data rules are unchanged.
+
 ## Import attractions from JSON
 
-In **Manage**, select the destination city and paste JSON in this shape:
+In **Manage → Places → Import JSON**, select the destination city and paste JSON in this shape:
 
 ```json
 {
@@ -99,11 +103,28 @@ In **Manage**, select the destination city and paste JSON in this shape:
 
 Each import must contain 1–500 places. Names and descriptions must be strings, image URLs must use HTTPS, and `order` must be a positive whole number. Names that match an existing attraction in that city or another name in the batch are rejected (case-insensitive after trimming). Imports append after existing attractions, ordered by the supplied `order`; existing entries stay in place. A validation or database error rejects the entire batch without adding any of its places.
 
-The admin can also create a city and its places together with the city guide JSON format. In **Manage → Cities**, enter the city name to reveal a copyable prompt with that name included. The JSON contains a `city` object (`name`, `description`, `imageUrl`) and a `places` array; place entries may also include `longDescription` and `galleryImageUrls`. The city and places are created atomically.
+The admin can also create a city and its places together with the city guide JSON format. In **Manage → City catalog → Add city**, enter the city name to reveal a copyable prompt with that name included. The JSON contains a `city` object (`name`, `description`, `imageUrl`) and a `places` array; place entries may also include `longDescription` and `galleryImageUrls`. The city and places are created atomically.
+
+## Generate places with AI Tour Guide
+
+In the interface the feature is called **AI Tour Guide**; Groq is the provider behind it and is never named to end users.
+
+Admins can have AI Tour Guide suggest places in two spots: **Manage → Places → Generate with AI Tour Guide** (adds places to the selected city) and the **New city** dialog (**Generate and create city**, also reachable from the Overview's **Create a city with AI Tour Guide** shortcut). Choose 1–20 places. Results are added immediately, so review them afterwards.
+
+Generation runs in the Pages Function `functions/api/admin/generate-guide.js`, never in the browser. It checks that the caller is the admin, asks Groq for candidates, skips names already in the city, and keeps only places whose image could be found through the English Wikipedia summary API. Places without a verifiable image are left out, so you may receive fewer places than requested.
+
+Configure these in the Cloudflare Pages project (Settings → Variables and Secrets), as runtime variables for the Function:
+
+| Name           | Value                                                                     |
+| -------------- | ------------------------------------------------------------------------- |
+| `GROQ_API_KEY` | Secret. Create a key in the [Groq console](https://console.groq.com/keys) |
+| `GROQ_MODEL`   | Optional. Defaults to `llama-3.3-70b-versatile`                           |
+
+The Function also needs the existing `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` runtime variables. `npm run dev` (Vite) does not run Pages Functions, so generation is unavailable there. To try it locally, put the three values in a git-ignored `.dev.vars` file, run `npm run build`, then run `npx wrangler pages dev dist`.
 
 ## Request a city
 
-The home page always displays **Request a city**. Guests can open it to see the sign-in prompt; signed-in users can submit a city name. The admin reviews requests in **Manage → Cities** and can use **Add** to open the new-city form with the name prefilled. The request is marked fulfilled only after the city has been saved.
+The home page always displays **Request a city**. Guests can open it to see the sign-in prompt; signed-in users can submit a city name. The admin reviews requests in **Manage → City requests** and can use **Create guide** to open the new-city form with the name prefilled. The request is marked fulfilled only after the city has been saved.
 
 ## Deploy to Cloudflare Pages
 

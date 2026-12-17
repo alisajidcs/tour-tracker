@@ -97,6 +97,7 @@ Features:
 - Import attractions using JSON.
 - Review city requests and create a city from a request.
 - Create a city and its attractions together using JSON.
+- Generate places for an existing city, or a new city with places, using Groq through a Cloudflare Pages Function.
 - Manage attraction images through external URLs.
 
 Admin permissions are enforced by Supabase RLS, not merely by hiding UI controls.
@@ -392,6 +393,8 @@ The React application is compiled into static assets and deployed to Cloudflare 
 
 A Pages Function handles `/cities/*` requests to return route-specific Open Graph and Twitter metadata for city and place links. It reads the public catalog through Supabase's REST API with the public publishable key. Cloudflare Pages must have `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` configured for this function as runtime variables as well as for the Vite build.
 
+A second Pages Function, `POST /api/admin/generate-guide`, calls the Groq chat completions API on the admin's behalf so the Groq key never reaches the browser. It verifies the caller by reading `admin_users` with the caller's own Supabase access token (RLS only returns the caller's own row), asks Groq for candidate places, resolves each place's image from the English Wikipedia summary API, removes duplicates and imageless places, and returns places in the existing import JSON shape. The browser validates the response with the existing import validators and saves it through the existing admin-only import RPCs, so database RLS remains the authority on writes. Cloudflare Pages needs the secret `GROQ_API_KEY` and optionally `GROQ_MODEL` (default `llama-3.3-70b-versatile`) as runtime variables.
+
 Benefits:
 
 - Free-tier static hosting.
@@ -493,7 +496,7 @@ Potential future requirements:
 
 | Feature                  | Possible extension                |
 | ------------------------ | --------------------------------- |
-| AI-generated city guides | Supabase Edge Functions + LLM API |
+| AI-generated city guides | Admin-only Groq generation is implemented (Pages Function); public or automated generation remains future work |
 | Image uploads            | Supabase Storage                  |
 | Multi-admin management   | Role-based authorization          |
 | Maps                     | Mapping API integration           |

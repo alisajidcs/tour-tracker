@@ -3,6 +3,24 @@ import { describe, expect, it } from 'vitest'
 import { ImageWithFallback } from './ImageWithFallback'
 
 describe('ImageWithFallback', () => {
+  it('loads a smaller Wikimedia copy and falls back to the original if it fails', () => {
+    const original =
+      'https://upload.wikimedia.org/wikipedia/commons/a/ab/Church.jpg'
+    render(<ImageWithFallback src={original} alt="Church" />)
+
+    const image = screen.getByRole('img', { name: 'Church' })
+    expect(image).toHaveAttribute(
+      'src',
+      'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Church.jpg/960px-Church.jpg',
+    )
+
+    fireEvent.error(image)
+    expect(screen.getByRole('img', { name: 'Church' })).toHaveAttribute(
+      'src',
+      original,
+    )
+  })
+
   it('tries a new image source after the previous source failed', () => {
     const { rerender } = render(
       <ImageWithFallback

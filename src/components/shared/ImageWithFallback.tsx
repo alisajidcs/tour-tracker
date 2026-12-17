@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ImageOff } from 'lucide-react'
+import { IMAGE_WIDTHS, resizedImageUrl, type ImageWidth } from '@/lib/imageUrl'
 import { cn } from '@/lib/utils'
 
 type ImageWithFallbackProps = {
@@ -8,6 +9,7 @@ type ImageWithFallbackProps = {
   className?: string
   imageClassName?: string
   loading?: 'eager' | 'lazy'
+  width?: ImageWidth
 }
 
 export function ImageWithFallback({
@@ -16,9 +18,12 @@ export function ImageWithFallback({
   className,
   imageClassName,
   loading = 'lazy',
+  width = IMAGE_WIDTHS.card,
 }: ImageWithFallbackProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const [resizeFailedSrc, setResizeFailedSrc] = useState<string | null>(null)
   const failed = failedSrc === src
+  const displaySrc = resizeFailedSrc === src ? src : resizedImageUrl(src, width)
 
   return (
     <div
@@ -38,10 +43,13 @@ export function ImageWithFallback({
         </div>
       ) : (
         <img
-          src={src}
+          src={displaySrc}
           alt={alt}
           loading={loading}
-          onError={() => setFailedSrc(src)}
+          decoding="async"
+          onError={() =>
+            displaySrc === src ? setFailedSrc(src) : setResizeFailedSrc(src)
+          }
           className={cn(
             'absolute inset-0 size-full object-cover',
             imageClassName,

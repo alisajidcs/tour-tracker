@@ -270,7 +270,6 @@ The linked hosted database now has migrations `20261018000100`, `20261026000100`
 
 Database migration tests require a running local Supabase stack and must be run before deployment.
 
-
 ### M9 ? Interface Refinement and Admin Navigation
 
 **Goal:** Give the public site a complete visual frame and organize catalog management into focused workflows.
@@ -289,3 +288,36 @@ Database migration tests require a running local Supabase stack and must be run 
 **Dependencies:** M8.
 
 Browser visual checks require an available browser automation host. No database schema or authorization changes are required.
+
+### M10 - Groq Place Generation
+
+**Goal:** Let the admin populate places for a city, or a new city with places, using Groq.
+
+**Deliverables and acceptance criteria:**
+
+- [x] Admin-only Pages Function keeps `GROQ_API_KEY` server-side and verifies admin membership before calling Groq.
+- [x] Generated places skip existing names, require a verified Wikipedia image, and are saved through the existing validated atomic import RPCs.
+- [x] Admin UI offers generation in the places import dialog and the new-city dialog with a 1-20 place count.
+- [x] Function and UI tests cover authorization, validation, deduplication, and failures.
+- [ ] Live Groq/Wikipedia generation verified against a deployed or `wrangler pages dev` environment with a real key.
+- [ ] Independent AI review.
+- [ ] User approval.
+
+**Dependencies:** M8 and M9. Approved by the user as an exception to the earlier AI exclusion in PRODUCT.md.
+
+### M11 - Admin Workspace Redesign
+
+**Goal:** Give the admin area a polished, presentation-quality UI/UX without changing permissions, data rules, or the database.
+
+**Deliverables and acceptance criteria:**
+
+- [x] "Atlas Studio" shell with sidebar navigation (top tabs on mobile), branded sign-in and access-denied screens.
+- [x] Overview page: greeting, catalog stats, guide-completeness ring, per-city health, and a "needs attention" list derived from existing data (unit-tested).
+- [x] City catalog as a card grid; Places page with drag-and-drop plus button reordering (optimistic, rolled back on failure), missing-image/text chips, and "New" highlighting after imports.
+- [x] Unified add-places dialog (Groq / paste JSON), staged generation progress, toasts, and a requests inbox.
+- [x] Existing behavior preserved; component tests updated and extended; reduced-motion respected.
+- [x] Typecheck, lint, tests, and production build pass; layout visually checked at desktop and mobile widths with mocked data.
+- [x] Independent AI review: no Critical/High findings; Medium findings fixed (see the completion report for the Low items left open).
+- [ ] User approval.
+
+**Dependencies:** M10. No schema or authorization changes; adds one read-only query (`fetchCatalogPlaces`, public attraction columns) under existing RLS.

@@ -165,6 +165,10 @@ The admin can create a city and its places in one JSON import. Entering a city n
 
 Place JSON may include `longDescription` and `galleryImageUrls`; image values remain HTTPS URLs.
 
+### 5.8.1 Groq Place Generation
+
+The admin can ask Groq to populate places, either for an existing city (in the places import dialog) or together with a new city (in the new-city dialog). The admin chooses how many places to generate (1–20). Generated places skip names that already exist in the city, must have a verified Wikipedia image, and are added immediately through the same validated, atomic import used for pasted JSON. The admin should review the added places afterwards and can edit or delete them like any other place.
+
 ### 5.9 Sharing
 
 City and place pages provide a share action. The app uses the browser share sheet when available and otherwise copies the link. Shared city and place links show the matching title, description, and image in messaging and social previews.
@@ -203,7 +207,7 @@ City and place pages provide a share action. The app uses the browser share shee
 7. JSON imports append attractions without deleting existing entries.
 8. Checklist progress must persist between sessions and devices.
 9. V1 requires an internet connection.
-10. City and attraction content is entered manually.
+10. City and attraction content is entered manually or by the admin through JSON import or Groq generation.
 
 ## 8. V1 Scope
 
@@ -228,7 +232,7 @@ City and place pages provide a share action. The app uses the browser share shee
 
 **Excluded**
 
-- AI-generated city information
+- AI-generated city information for the public (admin-triggered Groq place generation is the only exception; see 5.8.1)
 - Automatic attraction discovery
 - Image uploads and cloud image storage
 - Maps and navigation

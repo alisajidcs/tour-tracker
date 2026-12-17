@@ -38,16 +38,36 @@ button {
   width: min(720px, calc(100% - 32px));
   max-height: calc(100dvh - 48px);
   padding: 0;
-  border: 1px solid #e7e5e4;
-  border-radius: 18px;
-  background: white;
-  color: #1c1917;
-  box-shadow: 0 24px 80px #10251e33;
+  border: 1px solid #e4dfd0;
+  border-radius: 24px;
+  background: #fffdf8;
+  color: #1f2a24;
+  box-shadow: 0 32px 90px -20px #0b1f188c;
   overflow-y: auto;
+  animation: dialog-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.editor-dialog[data-size='wide'] {
+  width: min(880px, calc(100% - 32px));
 }
 .editor-dialog::backdrop {
-  background: #10251e99;
-  backdrop-filter: blur(4px);
+  background: #0b1f18b3;
+  backdrop-filter: blur(6px);
+  animation: backdrop-in 0.25s ease-out both;
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
 }
 :focus-visible {
   outline: 2px solid #047857;
@@ -67,6 +87,8 @@ select {
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
   }
 }
 
@@ -78,6 +100,156 @@ select {
   --color-guide-accent: #1e604a;
   --color-guide-line: #d6d9cc;
   --color-guide-soft: #e5ece0;
+}
+
+@theme {
+  --color-atlas-950: #0b1f18;
+  --color-atlas-900: #113026;
+  --color-atlas-800: #174234;
+  --color-atlas-700: #1e604a;
+  --color-atlas-600: #2a7a5e;
+  --color-atlas-400: #6fb594;
+  --color-atlas-200: #cfe3d6;
+  --color-atlas-100: #e5ece0;
+  --color-atlas-50: #f1f6ef;
+  --color-paper: #f4f1e8;
+  --color-card: #fffdf8;
+  --color-edge: #e4dfd0;
+  --color-ink: #1f2a24;
+  --color-mute: #68746a;
+  --color-brass-600: #a8731f;
+  --color-brass-400: #d9a441;
+  --color-brass-100: #f7ecd2;
+  --font-display: Georgia, 'Times New Roman', serif;
+  --shadow-card: 0 1px 2px #1f2a240d, 0 8px 24px -12px #1f2a2433;
+  --shadow-lift: 0 2px 4px #1f2a2410, 0 18px 40px -16px #1f2a2455;
+}
+
+.contours {
+  background-image:
+    repeating-radial-gradient(
+      ellipse 120% 90% at 12% 118%,
+      transparent 0 22px,
+      #ffffff0d 22px 23px
+    ),
+    repeating-radial-gradient(
+      ellipse 90% 120% at 96% -10%,
+      transparent 0 26px,
+      #ffffff0a 26px 27px
+    );
+}
+
+.aurora {
+  position: relative;
+  isolation: isolate;
+}
+.aurora::before {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  z-index: -2;
+  border-radius: inherit;
+  background: linear-gradient(
+    110deg,
+    #d9a441,
+    #6fb594,
+    #2a7a5e,
+    #d9a441,
+    #6fb594
+  );
+  background-size: 300% 100%;
+  animation: aurora-pan 9s linear infinite;
+}
+
+.aurora::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--color-card);
+}
+
+@keyframes aurora-pan {
+  to {
+    background-position: -300% 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(100deg, #ebe6d8 30%, #f7f4ea 50%, #ebe6d8 70%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@keyframes fresh-glow {
+  0% {
+    background-color: #f7ecd2;
+    box-shadow: 0 0 0 0 #d9a44188;
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 14px #d9a44100;
+  }
+}
+.fresh-row {
+  animation: fresh-glow 3.2s ease-out both;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.toast-in {
+  animation: toast-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+@keyframes orb-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+@keyframes orb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.orb {
+  animation: orb-breathe 2.4s ease-in-out infinite;
+}
+.orb-ring {
+  animation: orb-spin 3.2s linear infinite;
 }
 
 .guide-shell {

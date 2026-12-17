@@ -7,6 +7,7 @@ import {
   LoadingState,
 } from '@/components/shared/QueryState'
 import { ImageWithFallback } from '@/components/shared/ImageWithFallback'
+import { IMAGE_WIDTHS } from '@/lib/imageUrl'
 import { ShareButton } from '@/components/shared/ShareButton'
 import { fetchAttractions, fetchCity } from '@/features/cities/api'
 import { ChecklistExperience } from '@/features/checklist/components/ChecklistExperience'
@@ -110,6 +111,7 @@ export function CityDetailPage() {
           src={city.image_url}
           alt={`View of ${city.name}`}
           loading="eager"
+          width={IMAGE_WIDTHS.hero}
           className="aspect-[3/1] rounded-xl md:aspect-[2.4/1]"
         />
       </header>

@@ -2,8 +2,18 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Dialog } from '@/components/ui/dialog'
 import { validatePlaceEdit } from '@/features/admin/placeEditValidation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
-import { ErrorState, LoadingState } from '@/components/shared/QueryState'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import {
+  AlertTriangle,
+  Braces,
+  ClipboardCopy,
+  ListPlus,
+  MapPinned,
+  Plus,
+  Sparkles,
+  Upload,
+} from 'lucide-react'
+import { ErrorState } from '@/components/shared/QueryState'
 import { Button } from '@/components/ui/button'
 import {
   createAttraction,
@@ -12,6 +22,7 @@ import {
   createCityWithAttractions,
   deleteAttraction,
   deleteCity,
+  fetchCatalogPlaces,
   fetchPendingCityRequests,
   importAttractions,
   reorderAttractions,
@@ -31,22 +42,59 @@ import {
   buildAttractionImportPrompt,
   buildCityGuideImportPrompt,
 } from '@/features/admin/importPrompt'
+import {
+  generateCityGuide,
+  generatePlaces,
+  validateGeneratedCount,
+} from '@/features/admin/generateGuide'
+import { summarizeCatalog } from '@/features/admin/overview'
 import { fetchAttractions, fetchCities } from '@/features/cities/api'
 import type { Database } from '@/types/database'
 import { AdminPageFrame } from '@/features/admin/components/AdminPageFrame'
+import { CityGrid } from '@/features/admin/components/CityGrid'
+import {
+  GenerationProgress,
+  GroqGenerator,
+} from '@/features/admin/components/GroqStudio'
+import { PlaceList } from '@/features/admin/components/PlaceList'
+import { RequestList } from '@/features/admin/components/RequestList'
+import {
+  CompletionRing,
+  EmptyPanel,
+  Field,
+  FormError,
+  ImageThumb,
+  SegmentedControl,
+  Skeleton,
+  TextArea,
+  TextInput,
+  Toast,
+} from '@/features/admin/components/ui'
 
 type City = Database['public']['Tables']['cities']['Row']
 type Attraction = Database['public']['Tables']['attractions']['Row']
 type DeleteTarget =
   | { type: 'city'; id: string; name: string }
   | { type: 'attraction'; id: string; name: string }
+type ImportTab = 'generate' | 'json'
 
 const emptyCity: CityInput = { name: '', description: '', image_url: '' }
+const emptyAttractionDraft = {
+  name: '',
+  description: '',
+  image_url: '',
+  long_description: '',
+  gallery_image_urls: '',
+}
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error
     ? error.message
     : 'The change could not be saved.'
+}
+
+function pluralize(count: number, singular: string, plural = `${singular}s`) {
+  return `${count} ${count === 1 ? singular : plural}`
 }
 
 export function AdminCatalog() {
@@ -55,6 +103,10 @@ export function AdminCatalog() {
   const cityRequestsQuery = useQuery({
     queryKey: ['city-requests', 'pending'],
     queryFn: fetchPendingCityRequests,
+  })
+  const catalogPlacesQuery = useQuery({
+    queryKey: ['catalog-places'],
+    queryFn: fetchCatalogPlaces,
   })
   const navigate = useNavigate()
   const location = useLocation()
@@ -82,22 +134,19 @@ export function AdminCatalog() {
     string | null
   >(null)
   const [editingCityId, setEditingCityId] = useState<string | null>(null)
-  const [isCityFormOpen, setIsCityFormOpen] = useState(false)
+  const [isCityFormOpen, setIsCityFormOpen] = useState(
+    adminSection === 'cities' && searchParams.get('new') === '1',
+  )
   const [cityValidationError, setCityValidationError] = useState<string | null>(
     null,
   )
-  const [attractionDraft, setAttractionDraft] = useState({
-    name: '',
-    description: '',
-    image_url: '',
-    long_description: '',
-    gallery_image_urls: '',
-  })
+  const [attractionDraft, setAttractionDraft] = useState(emptyAttractionDraft)
   const [editingAttractionId, setEditingAttractionId] = useState<string | null>(
     null,
   )
   const [isAttractionFormOpen, setIsAttractionFormOpen] = useState(false)
   const [isImportOpen, setIsImportOpen] = useState(false)
+  const [importTab, setImportTab] = useState<ImportTab>('generate')
   const [attractionValidationError, setAttractionValidationError] = useState<
     string | null
   >(null)
@@ -107,6 +156,10 @@ export function AdminCatalog() {
     string | null
   >(null)
   const [importSuccess, setImportSuccess] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(
+    location.state?.notice ? String(location.state.notice) : null,
+  )
+  const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(new Set())
   const [promptCopyStatus, setPromptCopyStatus] = useState('')
   const [cityGuideDraft, setCityGuideDraft] = useState('')
   const [cityGuideError, setCityGuideError] = useState<string | null>(null)
@@ -115,6 +168,14 @@ export function AdminCatalog() {
     null,
   )
   const [jsonError, setJsonError] = useState<string | null>(null)
+  const [generateCount, setGenerateCount] = useState('10')
+  const [generateError, setGenerateError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (freshIds.size === 0) return
+    const timer = window.setTimeout(() => setFreshIds(new Set()), 9000)
+    return () => window.clearTimeout(timer)
+  }, [freshIds])
 
   const saveCityMutation = useMutation({
     mutationFn: ({
@@ -159,13 +220,7 @@ export function AdminCatalog() {
       setJsonEdit(null)
       setEditingAttractionId(null)
       setIsAttractionFormOpen(false)
-      setAttractionDraft({
-        name: '',
-        description: '',
-        image_url: '',
-        long_description: '',
-        gallery_image_urls: '',
-      })
+      setAttractionDraft(emptyAttractionDraft)
       setAttractionValidationError(null)
       await queryClient.invalidateQueries({
         queryKey: ['attractions', activeCity?.id],
@@ -188,13 +243,7 @@ export function AdminCatalog() {
       }
       if (target.type === 'attraction' && target.id === editingAttractionId) {
         setEditingAttractionId(null)
-        setAttractionDraft({
-          name: '',
-          description: '',
-          image_url: '',
-          long_description: '',
-          gallery_image_urls: '',
-        })
+        setAttractionDraft(emptyAttractionDraft)
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['cities'] }),
@@ -206,29 +255,66 @@ export function AdminCatalog() {
   })
 
   const reorderMutation = useMutation({
-    mutationFn: (ids: string[]) =>
-      activeCity ? reorderAttractions(activeCity.id, ids) : Promise.resolve(),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: ['attractions', activeCity?.id],
-      }),
+    mutationFn: ({ cityId, ids }: { cityId: string; ids: string[] }) =>
+      reorderAttractions(cityId, ids),
+    onMutate: async ({ cityId, ids }) => {
+      await queryClient.cancelQueries({ queryKey: ['attractions', cityId] })
+      const previous = queryClient.getQueryData<Attraction[]>([
+        'attractions',
+        cityId,
+      ])
+      if (previous) {
+        const byId = new Map(previous.map((place) => [place.id, place]))
+        queryClient.setQueryData<Attraction[]>(
+          ['attractions', cityId],
+          ids.flatMap((id, index) => {
+            const place = byId.get(id)
+            return place ? [{ ...place, sort_order: index + 1 }] : []
+          }),
+        )
+      }
+      return { previous }
+    },
+    onError: (_error, { cityId }, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['attractions', cityId], context.previous)
+      }
+    },
+    onSettled: (_data, _error, { cityId }) =>
+      queryClient.invalidateQueries({ queryKey: ['attractions', cityId] }),
   })
 
   const importMutation = useMutation({
-    mutationFn: (places: Parameters<typeof importAttractions>[1]) =>
-      activeCity
-        ? importAttractions(activeCity.id, places)
-        : Promise.resolve(0),
-    onSuccess: async (count) => {
+    mutationFn: ({
+      cityId,
+      places,
+    }: {
+      cityId: string
+      cityName: string
+      places: Parameters<typeof importAttractions>[1]
+    }) => importAttractions(cityId, places),
+    onSuccess: async (count, { cityId, cityName }) => {
+      const before = queryClient.getQueryData<Attraction[]>([
+        'attractions',
+        cityId,
+      ])
       setImportDraft('')
       setIsImportOpen(false)
       setImportValidationError(null)
-      setImportSuccess(
-        `Imported ${count} ${count === 1 ? 'attraction' : 'attractions'}.`,
-      )
+      setImportSuccess(`Added ${pluralize(count, 'place')} to ${cityName}.`)
       await queryClient.invalidateQueries({
-        queryKey: ['attractions', activeCity?.id],
+        queryKey: ['attractions', cityId],
       })
+      if (before) {
+        const known = new Set(before.map((place) => place.id))
+        const after =
+          queryClient.getQueryData<Attraction[]>(['attractions', cityId]) ?? []
+        setFreshIds(
+          new Set(
+            after.filter((place) => !known.has(place.id)).map((p) => p.id),
+          ),
+        )
+      }
     },
   })
 
@@ -260,16 +346,65 @@ export function AdminCatalog() {
     },
   })
 
+  const generatePlacesMutation = useMutation({
+    mutationFn: ({
+      city,
+      count,
+      existingNames,
+    }: {
+      city: City
+      count: number
+      existingNames: string[]
+    }) =>
+      generatePlaces(
+        { cityName: city.name, cityDescription: city.description, count },
+        existingNames,
+      ),
+    onSuccess: ({ places }, { city }) =>
+      importMutation.mutate({
+        cityId: city.id,
+        cityName: city.name,
+        places,
+      }),
+  })
+
+  const generateCityGuideMutation = useMutation({
+    mutationFn: (input: Parameters<typeof generateCityGuide>[0]) =>
+      generateCityGuide(input),
+    onSuccess: ({ guide }) =>
+      createGuideMutation.mutate({
+        guide: {
+          ...guide,
+          city: {
+            ...guide.city,
+            description: cityDraft.description.trim() || guide.city.description,
+            imageUrl: cityDraft.image_url.trim() || guide.city.imageUrl,
+          },
+        },
+        requestId: pendingCityRequestId,
+      }),
+  })
+
+  const pendingCityRequests = cityRequestsQuery.data ?? []
+  const frameProps = { pendingRequests: pendingCityRequests.length }
+
   if (citiesQuery.isPending) {
     return (
-      <AdminPageFrame>
-        <LoadingState label="Loading catalog…" />
+      <AdminPageFrame {...frameProps}>
+        <div role="status" aria-label="Loading catalog" className="space-y-6">
+          <Skeleton className="h-12 w-72" />
+          <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+            {[0, 1, 2].map((item) => (
+              <Skeleton key={item} className="h-80 rounded-3xl" />
+            ))}
+          </div>
+        </div>
       </AdminPageFrame>
     )
   }
   if (citiesQuery.isError) {
     return (
-      <AdminPageFrame>
+      <AdminPageFrame {...frameProps}>
         <ErrorState
           title="The catalog could not be loaded"
           message={citiesQuery.error.message}
@@ -280,8 +415,13 @@ export function AdminCatalog() {
   }
 
   const cities = citiesQuery.data
-  const pendingCityRequests = cityRequestsQuery.data ?? []
   const attractions = attractionsQuery.data ?? []
+  const catalogSummary = catalogPlacesQuery.data
+    ? summarizeCatalog(cities, catalogPlacesQuery.data)
+    : null
+  const activeHealth = activeCity
+    ? summarizeCatalog([activeCity], attractions).byCity[activeCity.id]
+    : null
   const importPrompt = activeCity
     ? buildAttractionImportPrompt(
         activeCity,
@@ -289,46 +429,42 @@ export function AdminCatalog() {
       )
     : ''
   const cityGuidePrompt = buildCityGuideImportPrompt(cityDraft.name)
+  const toastMessage = importSuccess ?? notice
+  const isGeneratingPlaces =
+    generatePlacesMutation.isPending ||
+    (generatePlacesMutation.isSuccess && importMutation.isPending)
+  const isGeneratingCity =
+    generateCityGuideMutation.isPending ||
+    (generateCityGuideMutation.isSuccess && createGuideMutation.isPending)
+  const isCityBusy =
+    saveCityMutation.isPending ||
+    createGuideMutation.isPending ||
+    generateCityGuideMutation.isPending
 
-  async function copyImportPrompt() {
+  async function copyText(
+    text: string,
+    setStatus: (message: string) => void,
+    success: string,
+  ) {
     try {
       if (!navigator.clipboard?.writeText) {
-        setPromptCopyStatus(
+        setStatus(
           'Clipboard access is unavailable. Select and copy the prompt manually.',
         )
         return
       }
-      await navigator.clipboard.writeText(importPrompt)
-      setPromptCopyStatus(
-        'Prompt copied. Paste it into an LLM, then paste its JSON response below.',
-      )
+      await navigator.clipboard.writeText(text)
+      setStatus(success)
     } catch {
-      setPromptCopyStatus(
-        'Could not copy the prompt. Select and copy it manually.',
-      )
-    }
-  }
-
-  async function copyCityGuidePrompt() {
-    try {
-      if (!navigator.clipboard?.writeText) {
-        setCityGuideStatus(
-          'Clipboard access unavailable. Select and copy the prompt manually.',
-        )
-        return
-      }
-      await navigator.clipboard.writeText(cityGuidePrompt)
-      setCityGuideStatus('Prompt copied. Paste the JSON response below.')
-    } catch {
-      setCityGuideStatus(
-        'Could not copy the prompt. Select and copy it manually.',
-      )
+      setStatus('Could not copy the prompt. Select and copy it manually.')
     }
   }
 
   function startCityEdit(city: City) {
     saveCityMutation.reset()
     createGuideMutation.reset()
+    generateCityGuideMutation.reset()
+    setGenerateError(null)
     setEditingCityId(city.id)
     setPendingCityRequestId(null)
     setCityDraft({
@@ -343,6 +479,8 @@ export function AdminCatalog() {
   function startNewCity() {
     saveCityMutation.reset()
     createGuideMutation.reset()
+    generateCityGuideMutation.reset()
+    setGenerateError(null)
     setEditingCityId(null)
     setPendingCityRequestId(null)
     setCityDraft(emptyCity)
@@ -356,6 +494,8 @@ export function AdminCatalog() {
   function startCityRequest(requestId: string, cityName: string) {
     saveCityMutation.reset()
     createGuideMutation.reset()
+    generateCityGuideMutation.reset()
+    setGenerateError(null)
     setEditingCityId(null)
     setPendingCityRequestId(requestId)
     setCityDraft({ name: cityName, description: '', image_url: '' })
@@ -384,6 +524,7 @@ export function AdminCatalog() {
       return
     }
     setCityGuideError(null)
+    generateCityGuideMutation.reset()
     createGuideMutation.mutate({
       guide: result.guide,
       requestId: pendingCityRequestId,
@@ -419,16 +560,29 @@ export function AdminCatalog() {
     setIsAttractionFormOpen(true)
   }
 
+  function startAttractionJsonEdit(attraction: Attraction) {
+    saveAttractionMutation.reset()
+    setJsonError(null)
+    setJsonEdit({
+      id: attraction.id,
+      text: JSON.stringify(
+        {
+          name: attraction.name,
+          description: attraction.description,
+          imageUrl: attraction.image_url,
+          longDescription: attraction.long_description,
+          galleryImageUrls: attraction.gallery_image_urls,
+        },
+        null,
+        2,
+      ),
+    })
+  }
+
   function startNewAttraction() {
     saveAttractionMutation.reset()
     setEditingAttractionId(null)
-    setAttractionDraft({
-      name: '',
-      description: '',
-      image_url: '',
-      long_description: '',
-      gallery_image_urls: '',
-    })
+    setAttractionDraft(emptyAttractionDraft)
     setAttractionValidationError(null)
     setIsAttractionFormOpen(true)
   }
@@ -466,6 +620,15 @@ export function AdminCatalog() {
     })
   }
 
+  function openImport(tab: ImportTab) {
+    importMutation.reset()
+    generatePlacesMutation.reset()
+    setGenerateError(null)
+    setImportValidationError(null)
+    setImportTab(tab)
+    setIsImportOpen(true)
+  }
+
   function submitImport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setImportSuccess(null)
@@ -478,642 +641,742 @@ export function AdminCatalog() {
       return
     }
     setImportValidationError(null)
-    importMutation.mutate(result.places)
+    if (activeCity) {
+      importMutation.mutate({
+        cityId: activeCity.id,
+        cityName: activeCity.name,
+        places: result.places,
+      })
+    }
   }
 
-  function moveAttraction(attractionIndex: number, offset: -1 | 1) {
-    const neighborIndex = attractionIndex + offset
+  function submitGeneratePlaces() {
+    if (!activeCity || !attractionsQuery.isSuccess) return
+    const count = Number(generateCount)
+    const countError = validateGeneratedCount(count)
+    if (countError) {
+      setGenerateError(countError)
+      return
+    }
+    setGenerateError(null)
+    setImportSuccess(null)
+    importMutation.reset()
+    generatePlacesMutation.mutate({
+      city: activeCity,
+      count,
+      existingNames: attractions.map((attraction) => attraction.name),
+    })
+  }
+
+  function submitGenerateCityGuide() {
+    const name = cityDraft.name.trim()
+    const count = Number(generateCount)
+    const validationError =
+      validateCatalogName(name) ??
+      validateImageUrl(cityDraft.image_url) ??
+      validateGeneratedCount(count)
+    if (validationError) {
+      setGenerateError(validationError)
+      return
+    }
     if (
-      neighborIndex < 0 ||
-      neighborIndex >= attractions.length ||
-      reorderMutation.isPending
+      cities.some(
+        (existing) => existing.name.trim().toLowerCase() === name.toLowerCase(),
+      )
+    ) {
+      setGenerateError(
+        `${name} already exists. Open its places and use Generate places with AI Tour Guide to add more.`,
+      )
+      return
+    }
+    setGenerateError(null)
+    setCityGuideStatus('')
+    createGuideMutation.reset()
+    generateCityGuideMutation.mutate({
+      cityName: name,
+      cityDescription: cityDraft.description.trim(),
+      count,
+    })
+  }
+
+  function reorderTo(from: number, to: number) {
+    if (
+      !activeCity ||
+      reorderMutation.isPending ||
+      to < 0 ||
+      to >= attractions.length
     ) {
       return
     }
-    const orderedIds = attractions.map((attraction) => attraction.id)
-    ;[orderedIds[attractionIndex], orderedIds[neighborIndex]] = [
-      orderedIds[neighborIndex],
-      orderedIds[attractionIndex],
-    ]
-    reorderMutation.mutate(orderedIds)
+    const ids = attractions.map((attraction) => attraction.id)
+    const [moved] = ids.splice(from, 1)
+    ids.splice(to, 0, moved)
+    reorderMutation.mutate({ cityId: activeCity.id, ids })
   }
 
+  const pageTitle =
+    adminSection === 'cities'
+      ? 'City guides'
+      : adminSection === 'requests'
+        ? 'City requests'
+        : 'Places'
+  const pageDescription =
+    adminSection === 'cities'
+      ? 'Every city travelers can explore. Open one to curate its places.'
+      : adminSection === 'requests'
+        ? 'Cities travelers have asked for. Turn a request into a full guide.'
+        : 'Drag to reorder. The first places are what travelers see first.'
+  const topError =
+    saveCityMutation.error ??
+    saveAttractionMutation.error ??
+    deleteMutation.error ??
+    reorderMutation.error ??
+    (isImportOpen || isCityFormOpen ? null : importMutation.error) ??
+    (isCityFormOpen ? null : createGuideMutation.error)
+
   return (
-    <AdminPageFrame>
-      <div id="catalog" className="mb-7 scroll-mt-8">
-        <p className="text-xs font-semibold tracking-[0.12em] text-[#737b86] uppercase">
+    <AdminPageFrame {...frameProps}>
+      <header id="catalog" className="rise mb-8 scroll-mt-8">
+        <p className="text-atlas-700 text-xs font-semibold tracking-[0.2em] uppercase">
           Catalog
         </p>
-        <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-[#20242a] sm:text-[28px]">
-              {adminSection === 'cities'
-                ? 'City guides'
-                : adminSection === 'requests'
-                  ? 'City requests'
-                  : 'Places'}
+            <h1 className="font-display text-ink text-4xl tracking-tight sm:text-5xl">
+              {pageTitle}
             </h1>
-            <p className="mt-1.5 text-sm text-[#737b86]">
-              Manage cities and the places in each guide.
+            <p className="text-mute mt-2 max-w-xl text-base leading-7">
+              {pageDescription}
             </p>
           </div>
-          <p className="text-xs text-[#858c96]">
-            Changes publish to the public catalog
-          </p>
+          {adminSection === 'cities' ? (
+            <Button size="lg" onClick={startNewCity}>
+              <Plus aria-hidden="true" /> Add city
+            </Button>
+          ) : null}
         </div>
-      </div>
+      </header>
 
-      {(saveCityMutation.error ||
-        saveAttractionMutation.error ||
-        deleteMutation.error ||
-        reorderMutation.error ||
-        importMutation.error ||
-        createGuideMutation.error) && (
+      {topError ? (
         <p
-          className="mb-6 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          className="mb-6 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
           role="alert"
         >
-          {getErrorMessage(
-            saveCityMutation.error ??
-              saveAttractionMutation.error ??
-              deleteMutation.error ??
-              reorderMutation.error ??
-              importMutation.error ??
-              createGuideMutation.error,
-          )}
-        </p>
-      )}
-
-      {location.state?.notice ? (
-        <p role="status" className="mb-4 text-sm text-emerald-800">
-          {String(location.state.notice)}
-        </p>
-      ) : null}
-      {cityGuideStatus ? (
-        <p role="status" className="mb-4 text-sm text-emerald-800">
-          {cityGuideStatus}
-        </p>
-      ) : null}
-      {importSuccess ? (
-        <p role="status" className="mb-4 text-sm text-emerald-800">
-          {importSuccess}
+          <AlertTriangle
+            size={18}
+            className="mt-0.5 shrink-0"
+            aria-hidden="true"
+          />
+          {getErrorMessage(topError)}
         </p>
       ) : null}
 
-      <div className="grid items-start gap-5">
-        <section
-          hidden={adminSection !== 'cities'}
-          className="flex flex-col overflow-hidden rounded-lg border border-[#e2e5e9] bg-white"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="p-4 sm:px-5">
-              <h2 className="text-sm font-semibold text-[#303740]">
-                Cities{' '}
-                <span className="ml-1 font-normal text-[#9299a2]">
-                  {cities.length}
-                </span>
-              </h2>
-              <p className="mt-1 text-xs text-[#858c96]">
-                Select a city to manage its stops.
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mr-4"
-              onClick={startNewCity}
-            >
-              Add city
-            </Button>
-          </div>
+      {toastMessage ? (
+        <Toast
+          key={toastMessage}
+          message={toastMessage}
+          onDone={() => {
+            setImportSuccess(null)
+            setNotice(null)
+          }}
+        />
+      ) : null}
 
-          <div className="order-3 border-y border-[#edf0f2]">
-            {cities.map((city) => (
-              <div
-                key={city.id}
-                className={`flex items-center justify-between gap-2 border-l-2 px-3 py-3 ${activeCity?.id === city.id ? 'border-l-[#40536d] bg-[#f6f7f9]' : 'border-l-transparent hover:bg-[#fafbfc]'}`}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigate(`/admin/places?city=${city.id}`)
-                    setEditingAttractionId(null)
-                    setIsAttractionFormOpen(false)
-                  }}
-                  className="flex min-w-0 flex-1 items-center text-left"
-                >
-                  <ImageThumb
-                    src={city.image_url}
-                    alt=""
-                    className="mr-3 h-12 w-16 shrink-0 rounded-md"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-[#303740]">
-                      {city.name}
+      {adminSection === 'cities' ? (
+        <CityGrid
+          cities={cities}
+          health={catalogSummary?.byCity ?? null}
+          onAdd={startNewCity}
+          onEdit={startCityEdit}
+          onDelete={(city) =>
+            setPendingDelete({ type: 'city', id: city.id, name: city.name })
+          }
+          onOpen={(city) => {
+            navigate(`/admin/places?city=${city.id}`)
+            setEditingAttractionId(null)
+            setIsAttractionFormOpen(false)
+          }}
+        />
+      ) : null}
+
+      {adminSection === 'places' ? (
+        activeCity ? (
+          <div className="space-y-6">
+            <section className="bg-atlas-900 relative overflow-hidden rounded-[28px] text-white shadow-[0_28px_60px_-30px_#0b1f18]">
+              {activeCity.image_url.trim() ? (
+                <ImageThumb
+                  src={activeCity.image_url}
+                  alt=""
+                  className="absolute inset-0 size-full opacity-35"
+                />
+              ) : null}
+              <div className="from-atlas-950 via-atlas-950/80 contours absolute inset-0 bg-gradient-to-r to-transparent" />
+              <div className="relative flex flex-wrap items-end justify-between gap-6 p-6 sm:p-8">
+                <div className="min-w-0">
+                  <label className="text-brass-400 block text-[11px] font-semibold tracking-[0.2em] uppercase">
+                    City
+                    <select
+                      aria-label="Select city"
+                      value={activeCity.id}
+                      onChange={(event) => {
+                        setSelectedCityId(event.target.value)
+                        setIsAttractionFormOpen(false)
+                      }}
+                      className="font-display mt-1.5 block max-w-full cursor-pointer rounded-xl border-0 bg-white/10 py-2 pr-9 pl-3 text-3xl font-normal tracking-tight text-white normal-case ring-1 ring-white/20 backdrop-blur transition outline-none hover:bg-white/15 focus:ring-2 focus:ring-white/60 sm:text-4xl [&>option]:text-[#1f2a24]"
+                    >
+                      {cities.map((city) => (
+                        <option key={city.id} value={city.id}>
+                          {city.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="mt-3 flex items-center gap-3 text-sm text-white/70">
+                    {activeHealth ? (
+                      <span className="rounded-full bg-white/95 p-0.5">
+                        <CompletionRing
+                          percent={activeHealth.percent}
+                          size={34}
+                        />
+                      </span>
+                    ) : null}
+                    <span>
+                      {pluralize(attractions.length, 'place')} · guide
+                      completeness{' '}
+                      <strong className="text-white">
+                        {activeHealth?.percent ?? 0}%
+                      </strong>
                     </span>
-                    <span className="mt-1 block truncate text-xs text-[#858c96]">
-                      {city.description || 'No description'}
-                    </span>
-                  </span>
-                </button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => startCityEdit(city)}
-                >
-                  Edit
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-red-700 hover:bg-red-50"
-                  onClick={() =>
-                    setPendingDelete({
-                      type: 'city',
-                      id: city.id,
-                      name: city.name,
-                    })
-                  }
-                >
-                  Delete
-                </Button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => openImport('generate')}
+                    className="bg-brass-400 text-atlas-950 hover:bg-brass-400/90 inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold shadow-lg shadow-black/20 transition hover:-translate-y-0.5"
+                  >
+                    <Sparkles size={16} aria-hidden="true" />
+                    Generate with AI Tour Guide
+                  </button>
+                  <button
+                    type="button"
+                    onClick={startNewAttraction}
+                    className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-[#1f2a24] transition hover:-translate-y-0.5 hover:bg-white/90"
+                  >
+                    <Plus size={16} aria-hidden="true" /> Add place
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openImport('json')}
+                    className="inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-medium text-white ring-1 ring-white/25 transition hover:bg-white/10"
+                  >
+                    <Upload size={16} aria-hidden="true" /> Import JSON
+                  </button>
+                </div>
               </div>
-            ))}
-          </div>
-        </section>
+            </section>
 
-        <section
-          hidden={adminSection !== 'places'}
-          className="min-w-0 overflow-hidden rounded-lg border border-[#e2e5e9] bg-white"
+            {attractionsQuery.isPending ? (
+              <div
+                role="status"
+                aria-label="Loading places"
+                className="space-y-3"
+              >
+                {[0, 1, 2, 3].map((item) => (
+                  <Skeleton key={item} className="h-24 rounded-3xl" />
+                ))}
+              </div>
+            ) : attractionsQuery.isError ? (
+              <ErrorState
+                title="Attractions could not be loaded"
+                message={attractionsQuery.error.message}
+                onRetry={() => void attractionsQuery.refetch()}
+              />
+            ) : attractions.length === 0 ? (
+              <EmptyPanel
+                icon={<ListPlus size={26} aria-hidden="true" />}
+                title="No places in this guide yet"
+                message={`Let AI Tour Guide draft the first places for ${activeCity.name}, or add them by hand. You can reorder everything afterwards.`}
+              >
+                <div className="flex flex-wrap justify-center gap-3">
+                  <Button size="lg" onClick={() => openImport('generate')}>
+                    <Sparkles aria-hidden="true" /> Generate with AI Tour Guide
+                  </Button>
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    onClick={startNewAttraction}
+                  >
+                    Add a place
+                  </Button>
+                </div>
+              </EmptyPanel>
+            ) : (
+              <PlaceList
+                places={attractions}
+                freshIds={freshIds}
+                isReordering={reorderMutation.isPending}
+                onMove={(index, offset) => reorderTo(index, index + offset)}
+                onDragReorder={reorderTo}
+                onEdit={startAttractionEdit}
+                onEditJson={startAttractionJsonEdit}
+                onDelete={(place) =>
+                  setPendingDelete({
+                    type: 'attraction',
+                    id: place.id,
+                    name: place.name,
+                  })
+                }
+              />
+            )}
+          </div>
+        ) : (
+          <EmptyPanel
+            icon={<MapPinned size={26} aria-hidden="true" />}
+            title="Add a city first"
+            message="Places live inside city guides. Create a city, then come back to fill it."
+          >
+            <Button size="lg" onClick={() => navigate('/admin/cities?new=1')}>
+              <Plus aria-hidden="true" /> Add city
+            </Button>
+          </EmptyPanel>
+        )
+      ) : null}
+
+      {adminSection === 'requests' ? (
+        <RequestList
+          requests={pendingCityRequests}
+          error={
+            cityRequestsQuery.isError ? cityRequestsQuery.error.message : null
+          }
+          onCreate={(request) =>
+            startCityRequest(request.id, request.city_name)
+          }
+        />
+      ) : null}
+
+      {isImportOpen && activeCity ? (
+        <Dialog
+          title={`Add places to ${activeCity.name}`}
+          eyebrow="Atlas Studio"
+          size="wide"
+          busy={importMutation.isPending || generatePlacesMutation.isPending}
+          onClose={() => setIsImportOpen(false)}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf0f2] p-4 sm:px-5">
-            <div>
-              <h2 className="text-sm font-semibold text-[#303740]">
-                {activeCity?.name ?? 'Attractions'}{' '}
-                <span className="font-normal text-[#858c96]">
-                  · {attractions.length}{' '}
-                  {attractions.length === 1 ? 'place' : 'places'}
-                </span>
-              </h2>
-              <p className="mt-1 text-xs text-[#858c96]">
-                {activeCity
-                  ? `Manage stops in ${activeCity.name}.`
-                  : 'Add a city first.'}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {activeCity ? (
-                <select
-                  aria-label="Select city"
-                  value={activeCity.id}
-                  onChange={(event) => {
-                    setSelectedCityId(event.target.value)
-                    setIsAttractionFormOpen(false)
-                  }}
-                  className={`${inputClass} mt-0 w-auto min-w-32 py-2`}
-                >
-                  {cities.map((city) => (
-                    <option key={city.id} value={city.id}>
-                      {city.name}
-                    </option>
-                  ))}
-                </select>
-              ) : null}
-              {activeCity ? (
-                <Button size="sm" onClick={startNewAttraction}>
-                  Add place
-                </Button>
-              ) : null}
-            </div>
-          </div>
-
-          {activeCity && attractionsQuery.isPending ? (
-            <LoadingState label="Loading attractions…" />
-          ) : activeCity && attractionsQuery.isError ? (
-            <ErrorState
-              title="Attractions could not be loaded"
-              message={attractionsQuery.error.message}
-              onRetry={() => void attractionsQuery.refetch()}
+          {isGeneratingPlaces ? (
+            <GenerationProgress
+              heading={`Building ${activeCity.name}`}
+              steps={[
+                'AI Tour Guide drafts places and we verify their images',
+                `Save the new places to ${activeCity.name}`,
+              ]}
+              activeStep={generatePlacesMutation.isPending ? 0 : 1}
             />
           ) : (
             <>
-              <div className="divide-y divide-[#edf0f2]">
-                {attractions.map((attraction, index) => (
-                  <div
-                    key={attraction.id}
-                    className="flex min-w-0 flex-wrap items-center gap-2 px-4 py-4 sm:px-6"
-                  >
-                    <div className="flex flex-col">
-                      <button
+              <SegmentedControl
+                label="How to add places"
+                value={importTab}
+                onChange={setImportTab}
+                options={[
+                  {
+                    value: 'generate',
+                    label: 'Generate with AI Tour Guide',
+                    icon: <Sparkles size={15} aria-hidden="true" />,
+                  },
+                  {
+                    value: 'json',
+                    label: 'Paste JSON',
+                    icon: <Braces size={15} aria-hidden="true" />,
+                  },
+                ]}
+              />
+              {importTab === 'generate' ? (
+                <div className="mt-5">
+                  <GroqGenerator
+                    title={`Let AI Tour Guide draft places for ${activeCity.name}`}
+                    description="Places already in this city are skipped, and only places with a verified Wikipedia image are kept. They are added right away, so give them a quick look afterwards."
+                    submitLabel="Generate and add places"
+                    count={generateCount}
+                    onCountChange={(value) => {
+                      setGenerateCount(value)
+                      setGenerateError(null)
+                    }}
+                    onSubmit={submitGeneratePlaces}
+                    disabled={!attractionsQuery.isSuccess}
+                    errors={[
+                      generateError,
+                      generatePlacesMutation.error
+                        ? getErrorMessage(generatePlacesMutation.error)
+                        : null,
+                      importMutation.error
+                        ? getErrorMessage(importMutation.error)
+                        : null,
+                    ]}
+                  />
+                </div>
+              ) : (
+                <form className="mt-5" onSubmit={submitImport} noValidate>
+                  <div className="border-edge bg-atlas-50 rounded-2xl border p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-ink text-sm font-semibold">
+                          Use any LLM
+                        </h3>
+                        <p className="text-mute mt-1 max-w-xl text-xs leading-5">
+                          Copy this prompt into an LLM, review the names and
+                          image links, then paste its JSON response below.
+                        </p>
+                      </div>
+                      <Button
                         type="button"
-                        aria-label={`Move ${attraction.name} up`}
-                        disabled={index === 0 || reorderMutation.isPending}
-                        onClick={() => moveAttraction(index, -1)}
-                        className="px-2 text-stone-600 disabled:opacity-30"
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Move ${attraction.name} down`}
-                        disabled={
-                          index === attractions.length - 1 ||
-                          reorderMutation.isPending
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          void copyText(
+                            importPrompt,
+                            setPromptCopyStatus,
+                            'Prompt copied. Paste it into an LLM, then paste its JSON response below.',
+                          )
                         }
-                        onClick={() => moveAttraction(index, 1)}
-                        className="px-2 text-stone-600 disabled:opacity-30"
                       >
-                        ↓
-                      </button>
+                        <ClipboardCopy aria-hidden="true" /> Copy prompt
+                      </Button>
                     </div>
-                    <div className="min-w-32 flex-1">
-                      <span className="block truncate text-sm font-medium text-[#303740]">
-                        {attraction.sort_order}. {attraction.name}
-                      </span>
-                      <span className="block truncate text-xs text-[#858c96]">
-                        {attraction.description || 'No description'}
-                      </span>
-                    </div>
-                    <ImageThumb
-                      src={attraction.image_url}
-                      alt=""
-                      className="h-12 w-16 shrink-0 rounded-md"
-                    />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        saveAttractionMutation.reset()
-                        setJsonError(null)
-                        setJsonEdit({
-                          id: attraction.id,
-                          text: JSON.stringify(
-                            {
-                              name: attraction.name,
-                              description: attraction.description,
-                              imageUrl: attraction.image_url,
-                              longDescription: attraction.long_description,
-                              galleryImageUrls: attraction.gallery_image_urls,
-                            },
-                            null,
-                            2,
-                          ),
-                        })
+                    <label className="text-mute mt-3 block text-xs font-medium">
+                      Prompt for {activeCity.name}
+                      <textarea
+                        aria-label="Prompt for LLM"
+                        readOnly
+                        rows={6}
+                        value={importPrompt}
+                        onFocus={(event) => event.currentTarget.select()}
+                        className="border-edge text-ink mt-1.5 block w-full rounded-xl border bg-white px-3 py-2 font-mono text-xs leading-5 outline-none"
+                      />
+                    </label>
+                    {promptCopyStatus ? (
+                      <p role="status" className="text-atlas-700 mt-2 text-xs">
+                        {promptCopyStatus}
+                      </p>
+                    ) : null}
+                  </div>
+                  <Field
+                    className="mt-5"
+                    label="JSON places"
+                    hint="Add up to 500 places. Existing entries are kept, and the imported order values set their relative order."
+                  >
+                    <TextArea
+                      aria-label="Attractions JSON"
+                      rows={9}
+                      value={importDraft}
+                      onChange={(event) => {
+                        setImportDraft(event.target.value)
+                        setImportValidationError(null)
+                        setImportSuccess(null)
                       }}
-                    >
-                      Edit JSON
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => startAttractionEdit(attraction)}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-red-700 hover:bg-red-50"
-                      onClick={() =>
-                        setPendingDelete({
-                          type: 'attraction',
-                          id: attraction.id,
-                          name: attraction.name,
+                      className="font-mono text-xs"
+                      placeholder={
+                        '{\n  "places": [\n    {\n      "name": "Frauenkirche",\n      "description": "A historic church.",\n      "imageUrl": "https://example.com/church.jpg",\n      "order": 1\n    }\n  ]\n}'
+                      }
+                    />
+                  </Field>
+                  {importMutation.error ? (
+                    <FormError
+                      message={getErrorMessage(importMutation.error)}
+                    />
+                  ) : null}
+                  {importValidationError ? (
+                    <FormError message={importValidationError} />
+                  ) : null}
+                  <Button
+                    type="submit"
+                    className="mt-5"
+                    disabled={
+                      importMutation.isPending || attractionsQuery.isPending
+                    }
+                  >
+                    {importMutation.isPending
+                      ? 'Importing…'
+                      : 'Import attractions'}
+                  </Button>
+                </form>
+              )}
+            </>
+          )}
+        </Dialog>
+      ) : null}
+
+      {isCityFormOpen ? (
+        <Dialog
+          title={
+            editingCityId
+              ? 'Edit city'
+              : pendingCityRequestId
+                ? `Create ${cityDraft.name.trim() || 'city'}`
+                : 'New city'
+          }
+          eyebrow={editingCityId ? 'City details' : 'Atlas Studio'}
+          busy={isCityBusy}
+          onClose={() => setIsCityFormOpen(false)}
+        >
+          {isGeneratingCity ? (
+            <GenerationProgress
+              heading={`Building ${cityDraft.name.trim()}`}
+              steps={[
+                'AI Tour Guide drafts the guide and we verify its images',
+                'Create the city and its places',
+              ]}
+              activeStep={generateCityGuideMutation.isPending ? 0 : 1}
+            />
+          ) : (
+            <>
+              <form onSubmit={submitCity} noValidate>
+                <div className="space-y-4">
+                  <Field label="Name">
+                    <TextInput
+                      required
+                      value={cityDraft.name}
+                      onChange={(event) => {
+                        setCityDraft({ ...cityDraft, name: event.target.value })
+                        setCityGuideDraft('')
+                        setCityGuideError(null)
+                        setCityGuideStatus('')
+                      }}
+                    />
+                  </Field>
+                  <Field label="Description">
+                    <TextArea
+                      rows={3}
+                      value={cityDraft.description}
+                      onChange={(event) =>
+                        setCityDraft({
+                          ...cityDraft,
+                          description: event.target.value,
                         })
                       }
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                ))}
-                {attractions.length === 0 ? (
-                  <p className="px-5 py-8 text-center text-sm text-[#858c96]">
-                    No places in this guide yet.
-                  </p>
+                    />
+                  </Field>
+                  <ImageUrlField
+                    value={cityDraft.image_url}
+                    onChange={(image_url) =>
+                      setCityDraft({ ...cityDraft, image_url })
+                    }
+                  />
+                </div>
+                {saveCityMutation.error ? (
+                  <FormError
+                    message={getErrorMessage(saveCityMutation.error)}
+                  />
                 ) : null}
-              </div>
+                {cityValidationError ? (
+                  <FormError message={cityValidationError} />
+                ) : null}
+                <div className="mt-6 flex flex-wrap gap-2.5">
+                  <Button type="submit" disabled={isCityBusy}>
+                    {saveCityMutation.isPending ? 'Saving…' : 'Save city'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isCityBusy}
+                    onClick={() => {
+                      setIsCityFormOpen(false)
+                      setPendingCityRequestId(null)
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
 
-              {activeCity ? (
-                <div
-                  id="import"
-                  className="scroll-mt-6 border-t border-[#edf0f2] p-4 sm:px-5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-semibold text-[#303740]">
-                        Bulk import
-                      </h3>
-                      <p className="mt-1 text-xs text-[#858c96]">
-                        Append places from a JSON file or pasted data.
-                      </p>
-                    </div>
+              {!editingCityId && cityDraft.name.trim() ? (
+                <div className="border-edge mt-8 space-y-5 border-t pt-6">
+                  <GroqGenerator
+                    title={`Generate ${cityDraft.name.trim()} with AI Tour Guide`}
+                    description="Creates the city and its places in one go. Only places with a verified Wikipedia image are kept, and the description and image URL above are used when filled in."
+                    submitLabel="Generate and create city"
+                    count={generateCount}
+                    onCountChange={(value) => {
+                      setGenerateCount(value)
+                      setGenerateError(null)
+                    }}
+                    onSubmit={submitGenerateCityGuide}
+                    disabled={isCityBusy}
+                    errors={[
+                      generateError,
+                      generateCityGuideMutation.error
+                        ? getErrorMessage(generateCityGuideMutation.error)
+                        : null,
+                      createGuideMutation.error
+                        ? getErrorMessage(createGuideMutation.error)
+                        : null,
+                    ]}
+                  />
+                  <div className="border-edge bg-atlas-50 rounded-2xl border p-4">
+                    <h4 className="text-ink text-sm font-semibold">
+                      Prefer your own LLM?
+                    </h4>
+                    <p className="text-mute mt-1 text-xs leading-5">
+                      Copy this prompt to generate one JSON file with the city
+                      and its places, then import it below.
+                    </p>
+                    <textarea
+                      aria-label="Prompt for city guide"
+                      readOnly
+                      rows={5}
+                      value={cityGuidePrompt}
+                      className="border-edge text-ink mt-3 block w-full rounded-xl border bg-white px-3 py-2 font-mono text-xs leading-5 outline-none"
+                    />
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => setIsImportOpen(!isImportOpen)}
+                      className="mt-2"
+                      onClick={() =>
+                        void copyText(
+                          cityGuidePrompt,
+                          setCityGuideStatus,
+                          'Prompt copied. Paste the JSON response below.',
+                        )
+                      }
                     >
-                      {isImportOpen ? 'Close import' : 'Import JSON'}
+                      <ClipboardCopy aria-hidden="true" /> Copy city guide
+                      prompt
+                    </Button>
+                    <Field className="mt-4" label="City and places JSON">
+                      <TextArea
+                        aria-label="City guide JSON"
+                        rows={7}
+                        value={cityGuideDraft}
+                        onChange={(event) => {
+                          setCityGuideDraft(event.target.value)
+                          setCityGuideError(null)
+                          setCityGuideStatus('')
+                        }}
+                        className="font-mono text-xs"
+                        placeholder={
+                          '{\n  "city": {\n    "name": "' +
+                          cityDraft.name.trim() +
+                          '",\n    "description": "A city guide.",\n    "imageUrl": "https://example.com/city.jpg"\n  },\n  "places": [{\n    "name": "A notable place",\n    "description": "A short description.",\n    "longDescription": "More visitor information.",\n    "imageUrl": "https://example.com/place.jpg",\n    "galleryImageUrls": [],\n    "order": 1\n  }]\n}'
+                        }
+                      />
+                    </Field>
+                    {cityGuideError ? (
+                      <FormError message={cityGuideError} />
+                    ) : null}
+                    {cityGuideStatus ? (
+                      <p role="status" className="text-atlas-700 mt-2 text-xs">
+                        {cityGuideStatus}
+                      </p>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="mt-3"
+                      onClick={submitCityGuideImport}
+                      disabled={isCityBusy}
+                    >
+                      {createGuideMutation.isPending
+                        ? 'Creating guide…'
+                        : 'Create city and places'}
                     </Button>
                   </div>
-                  {isImportOpen ? (
-                    <Dialog
-                      title="Import attractions"
-                      busy={importMutation.isPending}
-                      onClose={() => setIsImportOpen(false)}
-                    >
-                      <form className="mt-4" onSubmit={submitImport} noValidate>
-                        <div className="mb-5 rounded-md border border-[#dfe5ed] bg-[#f7f9fb] p-4">
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <h4 className="text-sm font-semibold text-[#303740]">
-                                Generate JSON with an LLM
-                              </h4>
-                              <p className="mt-1 max-w-2xl text-xs leading-5 text-[#737b86]">
-                                Copy this prompt into an LLM. Review the
-                                attraction names and image links, then paste its
-                                JSON response into the field below.
-                              </p>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => void copyImportPrompt()}
-                            >
-                              Copy prompt
-                            </Button>
-                          </div>
-                          <label className="mt-3 block text-xs font-medium text-[#4b535e]">
-                            Prompt for {activeCity?.name}
-                            <textarea
-                              aria-label="Prompt for LLM"
-                              readOnly
-                              rows={13}
-                              value={importPrompt}
-                              onFocus={(event) => event.currentTarget.select()}
-                              className={`${inputClass} font-mono text-xs leading-5`}
-                            />
-                          </label>
-                          {promptCopyStatus ? (
-                            <p
-                              role="status"
-                              className="mt-2 text-xs text-[#52647b]"
-                            >
-                              {promptCopyStatus}
-                            </p>
-                          ) : null}
-                        </div>
-                        <p className="text-xs text-[#737b86]">
-                          Add up to 500 attractions. Existing entries are kept,
-                          and imported order values set their relative order.
-                        </p>
-                        <label className="mt-3 block text-sm font-medium text-[#4b535e]">
-                          JSON places
-                          <textarea
-                            aria-label="Attractions JSON"
-                            rows={10}
-                            value={importDraft}
-                            onChange={(event) => {
-                              setImportDraft(event.target.value)
-                              setImportValidationError(null)
-                              setImportSuccess(null)
-                            }}
-                            className={inputClass}
-                            placeholder={
-                              '{\n  "places": [\n    {\n      "name": "Frauenkirche",\n      "description": "A historic church.",\n      "imageUrl": "https://example.com/church.jpg",\n      "order": 1\n    }\n  ]\n}'
-                            }
-                          />
-                        </label>
-                        {importMutation.error ? (
-                          <FormError
-                            message={getErrorMessage(importMutation.error)}
-                          />
-                        ) : null}
-                        {importValidationError ? (
-                          <FormError message={importValidationError} />
-                        ) : null}
-                        {importSuccess ? (
-                          <p
-                            role="status"
-                            className="mt-3 text-sm text-emerald-800"
-                          >
-                            {importSuccess}
-                          </p>
-                        ) : null}
-                        <Button
-                          type="submit"
-                          className="mt-4"
-                          disabled={
-                            importMutation.isPending ||
-                            attractionsQuery.isPending
-                          }
-                        >
-                          {importMutation.isPending
-                            ? 'Importing…'
-                            : 'Import attractions'}
-                        </Button>
-                      </form>
-                    </Dialog>
-                  ) : null}
                 </div>
               ) : null}
             </>
           )}
-        </section>
-      </div>
+        </Dialog>
+      ) : null}
 
-      <section
-        hidden={adminSection !== 'requests'}
-        aria-labelledby="city-requests-heading"
-        className={`${isCityFormOpen ? 'order-2' : 'order-1'} border-y border-[#edf0f2] bg-[#fafbfc] p-4 sm:px-5`}
-      >
-        <div className="flex items-baseline justify-between gap-3">
-          <h3
-            id="city-requests-heading"
-            className="text-sm font-semibold text-[#303740]"
-          >
-            City requests
-          </h3>
-          <span className="text-xs text-[#858c96]">
-            {pendingCityRequests.length} pending
-          </span>
-        </div>
-        {cityRequestsQuery.isError ? (
-          <p role="alert" className="mt-2 text-sm text-red-800">
-            Requests could not be loaded: {cityRequestsQuery.error.message}
-          </p>
-        ) : pendingCityRequests.length ? (
-          <ul className="mt-2 divide-y divide-[#edf0f2]">
-            {pendingCityRequests.map((request) => (
-              <li
-                key={request.id}
-                className="flex items-center justify-between gap-3 py-2"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-[#303740]">
-                    {request.city_name}
-                  </p>
-                  <p className="text-xs text-[#858c96]">
-                    Requested{' '}
-                    {new Date(request.created_at).toLocaleDateString()}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    startCityRequest(request.id, request.city_name)
-                  }
-                >
-                  Add
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-xs text-[#858c96]">No pending requests.</p>
-        )}
-      </section>
-      {isCityFormOpen ? (
+      {activeCity && isAttractionFormOpen ? (
         <Dialog
-          title={editingCityId ? 'Edit city' : 'New city'}
-          busy={saveCityMutation.isPending || createGuideMutation.isPending}
-          onClose={() => setIsCityFormOpen(false)}
+          title={editingAttractionId ? 'Edit attraction' : 'New attraction'}
+          eyebrow={activeCity.name}
+          size="wide"
+          busy={saveAttractionMutation.isPending}
+          onClose={() => setIsAttractionFormOpen(false)}
         >
-          <form className="order-1 p-4 sm:p-5" onSubmit={submitCity} noValidate>
-            <h3 className="text-sm font-semibold text-[#303740]">
-              {editingCityId ? 'Edit city' : 'New city'}
-            </h3>
-            <div className="mt-4 space-y-3">
-              <label className="block text-sm font-medium text-stone-700">
-                Name
-                <input
+          <form onSubmit={submitAttraction} noValidate>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Name">
+                <TextInput
                   required
-                  value={cityDraft.name}
-                  onChange={(event) => {
-                    setCityDraft({ ...cityDraft, name: event.target.value })
-                    setCityGuideDraft('')
-                    setCityGuideError(null)
-                    setCityGuideStatus('')
-                  }}
-                  className={inputClass}
-                />
-              </label>
-              <label className="block text-sm font-medium text-stone-700">
-                Description
-                <textarea
-                  rows={3}
-                  value={cityDraft.description}
+                  value={attractionDraft.name}
                   onChange={(event) =>
-                    setCityDraft({
-                      ...cityDraft,
+                    setAttractionDraft({
+                      ...attractionDraft,
+                      name: event.target.value,
+                    })
+                  }
+                />
+              </Field>
+              <ImageUrlField
+                value={attractionDraft.image_url}
+                onChange={(image_url) =>
+                  setAttractionDraft({ ...attractionDraft, image_url })
+                }
+              />
+              <Field label="Description" className="sm:col-span-2">
+                <TextArea
+                  rows={3}
+                  value={attractionDraft.description}
+                  onChange={(event) =>
+                    setAttractionDraft({
+                      ...attractionDraft,
                       description: event.target.value,
                     })
                   }
-                  className={inputClass}
                 />
-              </label>
-              <ImageUrlField
-                value={cityDraft.image_url}
-                onChange={(image_url) =>
-                  setCityDraft({ ...cityDraft, image_url })
-                }
-              />
-            </div>
-            {!editingCityId && cityDraft.name.trim() ? (
-              <div className="mt-5 rounded-xl border border-[#dfe5ea] bg-[#f8fafb] p-3">
-                <h4 className="text-sm font-semibold text-[#303740]">
-                  Build a complete {cityDraft.name.trim()} guide
-                </h4>
-                <p className="mt-1 text-xs leading-5 text-[#737b86]">
-                  Copy this prompt to generate one JSON file with the city and
-                  its places, then import it below.
-                </p>
-                <textarea
-                  aria-label="Prompt for city guide"
-                  readOnly
-                  rows={7}
-                  value={cityGuidePrompt}
-                  className={`${inputClass} font-mono text-xs`}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="mt-2"
-                  onClick={() => void copyCityGuidePrompt()}
-                >
-                  Copy city guide prompt
-                </Button>
-                <label className="mt-4 block text-sm font-medium text-[#4b535e]">
-                  City and places JSON
-                  <textarea
-                    aria-label="City guide JSON"
-                    rows={9}
-                    value={cityGuideDraft}
-                    onChange={(event) => {
-                      setCityGuideDraft(event.target.value)
-                      setCityGuideError(null)
-                      setCityGuideStatus('')
-                    }}
-                    className={`${inputClass} font-mono text-xs`}
-                    placeholder={
-                      '{\n  "city": {\n    "name": "' +
-                      cityDraft.name.trim() +
-                      '",\n    "description": "A city guide.",\n    "imageUrl": "https://example.com/city.jpg"\n  },\n  "places": [{\n    "name": "A notable place",\n    "description": "A short description.",\n    "longDescription": "More visitor information.",\n    "imageUrl": "https://example.com/place.jpg",\n    "galleryImageUrls": [],\n    "order": 1\n  }]\n}'
-                    }
-                  />
-                </label>
-                {cityGuideError ? <FormError message={cityGuideError} /> : null}
-                {cityGuideStatus ? (
-                  <p role="status" className="mt-2 text-xs text-emerald-800">
-                    {cityGuideStatus}
-                  </p>
-                ) : null}
-                <Button
-                  type="button"
-                  className="mt-3"
-                  onClick={submitCityGuideImport}
-                  disabled={
-                    saveCityMutation.isPending || createGuideMutation.isPending
+              </Field>
+              <Field label="Full place description" className="sm:col-span-2">
+                <TextArea
+                  rows={5}
+                  value={attractionDraft.long_description}
+                  onChange={(event) =>
+                    setAttractionDraft({
+                      ...attractionDraft,
+                      long_description: event.target.value,
+                    })
                   }
-                >
-                  {createGuideMutation.isPending
-                    ? 'Creating guide…'
-                    : 'Create city and places'}
-                </Button>
-              </div>
-            ) : null}
-            {saveCityMutation.error ? (
-              <FormError message={getErrorMessage(saveCityMutation.error)} />
-            ) : null}
-            {createGuideMutation.error ? (
-              <FormError message={getErrorMessage(createGuideMutation.error)} />
-            ) : null}
-            {cityValidationError ? (
-              <FormError message={cityValidationError} />
-            ) : null}
-            <div className="mt-4 flex flex-wrap gap-2">
-              <Button
-                type="submit"
-                disabled={
-                  saveCityMutation.isPending || createGuideMutation.isPending
-                }
+                  placeholder="Additional visitor information for the place page"
+                />
+              </Field>
+              <Field
+                label="Gallery image URLs (one per line)"
+                className="sm:col-span-2"
               >
-                {saveCityMutation.isPending ? 'Saving…' : 'Save city'}
+                <TextArea
+                  rows={3}
+                  value={attractionDraft.gallery_image_urls}
+                  onChange={(event) =>
+                    setAttractionDraft({
+                      ...attractionDraft,
+                      gallery_image_urls: event.target.value,
+                    })
+                  }
+                  placeholder="https://example.com/gallery-1.jpg"
+                />
+              </Field>
+            </div>
+            {saveAttractionMutation.error ? (
+              <FormError
+                message={getErrorMessage(saveAttractionMutation.error)}
+              />
+            ) : null}
+            {attractionValidationError ? (
+              <FormError message={attractionValidationError} />
+            ) : null}
+            <div className="mt-6 flex flex-wrap gap-2.5">
+              <Button type="submit" disabled={saveAttractionMutation.isPending}>
+                {saveAttractionMutation.isPending
+                  ? 'Saving…'
+                  : 'Save attraction'}
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                disabled={
-                  saveCityMutation.isPending || createGuideMutation.isPending
-                }
-                onClick={() => {
-                  setIsCityFormOpen(false)
-                  setPendingCityRequestId(null)
-                }}
+                disabled={saveAttractionMutation.isPending}
+                onClick={() => setIsAttractionFormOpen(false)}
               >
                 Cancel
               </Button>
@@ -1121,127 +1384,15 @@ export function AdminCatalog() {
           </form>
         </Dialog>
       ) : null}
-      {activeCity ? (
-        isAttractionFormOpen ? (
-          <Dialog
-            title={editingAttractionId ? 'Edit attraction' : 'New attraction'}
-            busy={saveAttractionMutation.isPending}
-            onClose={() => setIsAttractionFormOpen(false)}
-          >
-            <form
-              className="border-t border-[#edf0f2] p-4 sm:p-5"
-              onSubmit={submitAttraction}
-              noValidate
-            >
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="font-semibold text-stone-900">
-                  {editingAttractionId ? 'Edit attraction' : 'New attraction'}
-                </h3>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={saveAttractionMutation.isPending}
-                  onClick={() => setIsAttractionFormOpen(false)}
-                >
-                  Cancel
-                </Button>
-              </div>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <label className="block text-sm font-medium text-stone-700">
-                  Name
-                  <input
-                    required
-                    value={attractionDraft.name}
-                    onChange={(event) =>
-                      setAttractionDraft({
-                        ...attractionDraft,
-                        name: event.target.value,
-                      })
-                    }
-                    className={inputClass}
-                  />
-                </label>
-                <ImageUrlField
-                  value={attractionDraft.image_url}
-                  onChange={(image_url) =>
-                    setAttractionDraft({ ...attractionDraft, image_url })
-                  }
-                />
-                <label className="block text-sm font-medium text-stone-700 sm:col-span-2">
-                  Description
-                  <textarea
-                    rows={3}
-                    value={attractionDraft.description}
-                    onChange={(event) =>
-                      setAttractionDraft({
-                        ...attractionDraft,
-                        description: event.target.value,
-                      })
-                    }
-                    className={inputClass}
-                  />
-                </label>
-                <label className="block text-sm font-medium text-stone-700 sm:col-span-2">
-                  Full place description
-                  <textarea
-                    rows={5}
-                    value={attractionDraft.long_description}
-                    onChange={(event) =>
-                      setAttractionDraft({
-                        ...attractionDraft,
-                        long_description: event.target.value,
-                      })
-                    }
-                    className={inputClass}
-                    placeholder="Additional visitor information for the place page"
-                  />
-                </label>
-                <label className="block text-sm font-medium text-stone-700 sm:col-span-2">
-                  Gallery image URLs (one per line)
-                  <textarea
-                    rows={3}
-                    value={attractionDraft.gallery_image_urls}
-                    onChange={(event) =>
-                      setAttractionDraft({
-                        ...attractionDraft,
-                        gallery_image_urls: event.target.value,
-                      })
-                    }
-                    className={inputClass}
-                    placeholder="https://example.com/gallery-1.jpg"
-                  />
-                </label>
-              </div>
-              {saveAttractionMutation.error ? (
-                <FormError
-                  message={getErrorMessage(saveAttractionMutation.error)}
-                />
-              ) : null}
-              {attractionValidationError ? (
-                <FormError message={attractionValidationError} />
-              ) : null}
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Button
-                  type="submit"
-                  disabled={saveAttractionMutation.isPending}
-                >
-                  {saveAttractionMutation.isPending
-                    ? 'Saving…'
-                    : 'Save attraction'}
-                </Button>
-              </div>
-            </form>
-          </Dialog>
-        ) : null
-      ) : null}
+
       {jsonEdit && activeCity ? (
         <Dialog
           title="Edit place JSON"
+          eyebrow={activeCity.name}
           busy={saveAttractionMutation.isPending}
           onClose={() => setJsonEdit(null)}
         >
-          <p className="mb-4 text-sm leading-6 text-stone-600">
+          <p className="text-mute mb-4 text-sm leading-6">
             Update this place's content. Its identity, checklist progress, and
             recommended position are preserved. Use the ordering controls to
             move it.
@@ -1271,20 +1422,19 @@ export function AdminCatalog() {
               })
             }}
           >
-            <label className="text-sm font-medium">
-              Place JSON
-              <textarea
+            <Field label="Place JSON">
+              <TextArea
                 aria-label="Place JSON"
                 rows={16}
                 spellCheck={false}
-                className={`${inputClass} font-mono`}
+                className="font-mono text-xs"
                 value={jsonEdit.text}
                 onChange={(event) => {
                   setJsonEdit({ ...jsonEdit, text: event.target.value })
                   setJsonError(null)
                 }}
               />
-            </label>
+            </Field>
             {jsonError ? <FormError message={jsonError} /> : null}
             {saveAttractionMutation.error ? (
               <FormError
@@ -1303,21 +1453,25 @@ export function AdminCatalog() {
           </form>
         </Dialog>
       ) : null}
+
       {pendingDelete ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/45 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0b1f18]/70 p-4 backdrop-blur-sm">
           <section
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="delete-title"
-            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"
+            className="toast-in bg-card w-full max-w-md rounded-[28px] p-7 shadow-2xl"
           >
+            <span className="grid size-12 place-items-center rounded-2xl bg-red-50 text-red-700">
+              <AlertTriangle size={22} aria-hidden="true" />
+            </span>
             <h2
               id="delete-title"
-              className="text-xl font-semibold text-stone-950"
+              className="font-display text-ink mt-5 text-2xl tracking-tight"
             >
               Delete {pendingDelete.name}?
             </h2>
-            <p className="mt-3 text-sm leading-6 text-stone-600">
+            <p className="text-mute mt-2 text-sm leading-6">
               {pendingDelete.type === 'city'
                 ? 'This also deletes its attractions and associated visit progress.'
                 : 'This also deletes associated visit progress.'}
@@ -1325,7 +1479,7 @@ export function AdminCatalog() {
             {deleteMutation.error ? (
               <FormError message={getErrorMessage(deleteMutation.error)} />
             ) : null}
-            <div className="mt-6 flex justify-end gap-2">
+            <div className="mt-7 flex justify-end gap-2.5">
               <Button
                 variant="outline"
                 disabled={deleteMutation.isPending}
@@ -1334,7 +1488,7 @@ export function AdminCatalog() {
                 Cancel
               </Button>
               <Button
-                className="bg-red-700 hover:bg-red-800"
+                variant="danger"
                 disabled={deleteMutation.isPending}
                 onClick={() => deleteMutation.mutate(pendingDelete)}
               >
@@ -1354,68 +1508,24 @@ function ImageUrlField({
 }: {
   value: string
   onChange: (value: string) => void
-}) {
+}): ReactNode {
   return (
     <div>
-      <label className="block text-sm font-medium text-stone-700">
-        Image URL (HTTPS)
-        <input
+      <Field label="Image URL (HTTPS)">
+        <TextInput
           type="url"
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className={inputClass}
           placeholder="https://example.com/image.jpg"
         />
-      </label>
+      </Field>
       {value.trim() ? (
         <ImageThumb
           src={value}
           alt="Image preview"
-          className="mt-2 h-20 w-28 rounded-md"
+          className="border-edge mt-3 h-28 w-full rounded-2xl border sm:w-48"
         />
       ) : null}
     </div>
   )
 }
-
-function ImageThumb({
-  src,
-  alt,
-  className,
-}: {
-  src: string
-  alt: string
-  className: string
-}) {
-  const [failed, setFailed] = useState(false)
-  if (!src.trim() || failed) {
-    return (
-      <div
-        aria-hidden="true"
-        className={`${className} flex items-center justify-center bg-stone-100 text-[10px] text-stone-400`}
-      >
-        No image
-      </div>
-    )
-  }
-  return (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      className={`${className} object-cover`}
-      onError={() => setFailed(true)}
-    />
-  )
-}
-
-function FormError({ message }: { message: string }) {
-  return (
-    <p role="alert" className="mt-3 text-sm text-red-800">
-      {message}
-    </p>
-  )
-}
-
-const inputClass =
-  'mt-1.5 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-900 outline-none focus:border-emerald-800 focus:ring-2 focus:ring-emerald-800/15'

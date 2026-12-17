@@ -8,6 +8,7 @@ import {
   LoadingState,
 } from '@/components/shared/QueryState'
 import { ImageWithFallback } from '@/components/shared/ImageWithFallback'
+import { IMAGE_WIDTHS } from '@/lib/imageUrl'
 import { ShareButton } from '@/components/shared/ShareButton'
 import { fetchAttraction, fetchCity } from '@/features/cities/api'
 import { googleMapsSearchUrl } from '@/features/cities/maps'
@@ -164,6 +165,7 @@ function AttractionStory({
             src={images[activeImageIndex] ?? place.image_url}
             alt={`${place.name}, image ${activeImageIndex + 1}`}
             loading="eager"
+            width={IMAGE_WIDTHS.hero}
             className="aspect-[4/3] rounded-2xl sm:aspect-[5/4]"
           />
           {images.length > 1 ? (
@@ -184,6 +186,7 @@ function AttractionStory({
                   <ImageWithFallback
                     src={imageUrl}
                     alt=""
+                    width={IMAGE_WIDTHS.thumb}
                     className="aspect-square rounded-sm"
                   />
                 </button>

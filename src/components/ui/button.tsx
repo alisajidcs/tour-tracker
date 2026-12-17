@@ -3,14 +3,16 @@ import type { ButtonHTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-800 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-700 focus-visible:ring-offset-2 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4',
   {
     variants: {
       variant: {
-        default: 'bg-emerald-900 text-white shadow-sm hover:bg-emerald-800',
+        default:
+          'bg-atlas-700 text-white shadow-sm hover:bg-atlas-800 hover:shadow-md',
         outline:
-          'border border-stone-300 bg-white text-stone-800 hover:bg-stone-50',
-        ghost: 'text-stone-700 hover:bg-stone-100',
+          'border border-edge bg-card text-ink hover:border-atlas-700/50 hover:bg-atlas-50',
+        ghost: 'text-ink hover:bg-atlas-100',
+        danger: 'bg-red-700 text-white shadow-sm hover:bg-red-800',
       },
       size: {
         default: 'h-10 px-4 text-sm',
